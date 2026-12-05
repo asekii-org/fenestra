@@ -1,0 +1,21 @@
+name: fenestra
+version: 0.1.6
+
+authors:
+  - shpeckman
+
+description: |
+  Desktop windows on Wayland with no toolkit: pixels or OpenGL on screen,
+  full keyboard and mouse input, input methods, clipboard, drag and drop,
+  cursors, pointer locking, and screenshots and GIF recordings.
+
+crystal: ">= 1.22.0"
+
+license: MIT
+
+libraries:
+  wayland-client: ">= 1.22"
+  wayland-cursor: ">= 1.22"
+  wayland-egl: ">= 18.1"
+  xkbcommon: ">= 1.5"
+  egl: ">= 1.5"

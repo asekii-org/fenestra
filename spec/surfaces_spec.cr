@@ -1,0 +1,183 @@
+require "./spec_helper"
+
+include Fenestra
+
+# Runs in the nested sway; skipped when sway is missing.
+SURFACES_NESTED = Nested.start
+
+private def with_parent(&)
+  unless SURFACES_NESTED
+    pending!("sway is not installed")
+    return
+  end
+  window = Window.new("spec", 400, 300)
+  window.screenshot_key = nil
+  window.record_key = nil
+  window.blit(Bytes.new(400 * 300 * 4, 128_u8), 400, 300)
+  settle(window, 100)
+  begin
+    yield window
+  ensure
+    window.close
+  end
+end
+
+private def fill(surface : Surface) : Nil
+  surface.blit(Bytes.new(surface.pixel_width * surface.pixel_height * 4, 255_u8), surface.pixel_width, surface.pixel_height)
+end
+
+describe Output do
+  it "lists the screens with their mode" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    output = Fenestra.outputs.first
+    output.name.should eq "HEADLESS-1"
+    {output.width, output.height}.should eq({Nested::WIDTH, Nested::HEIGHT})
+    output.scale.should eq 1
+  end
+end
+
+describe Window do
+  it "starts without decorations and switches them on" do
+    with_parent do |window|
+      window.decorated?.should be_true
+      # sway honors the mode a window asks for only when it floats, as
+      # dialogs do.
+      undecorated = Window.new("plain", 200, 100, decorated: false, parent: window)
+      begin
+        undecorated.decorated?.should be_false
+        undecorated.decorated = true
+        until next_event(undecorated, StateEvent).decorated?
+        end
+        undecorated.decorated?.should be_true
+      ensure
+        undecorated.close
+      end
+    end
+  end
+
+  it "goes fullscreen on an output and back" do
+    with_parent do |window|
+      window.fullscreen(Fenestra.outputs.first)
+      next_event(window, StateEvent).fullscreen?.should be_true
+      window.fullscreen?.should be_true
+      window.fullscreen = false
+      next_event(window, StateEvent).fullscreen?.should be_false
+    end
+  end
+
+  it "opens a dialog on a parent" do
+    with_parent do |window|
+      dialog = Window.new("dialog", 200, 100, parent: window, modal: true)
+      begin
+        dialog.parent.should be window
+        dialog.modal?.should be_true
+        dialog.width.should be > 0
+      ensure
+        dialog.close
+      end
+    end
+  end
+end
+
+describe Popup do
+  it "opens on a window at its anchor and closes with it" do
+    with_parent do |window|
+      popup = Popup.new(window, 100, 50, anchor_rect: {10, 20, 1, 1})
+      fill(popup)
+      {popup.x, popup.y}.should eq({10, 21})
+      {popup.width, popup.height}.should eq({100, 50})
+      nested = Popup.new(popup, 40, 40)
+      window.close
+      popup.closed?.should be_true
+      nested.closed?.should be_true
+    end
+  end
+
+  it "moves and resizes on reposition" do
+    with_parent do |window|
+      popup = Popup.new(window, 100, 50)
+      fill(popup)
+      settle(popup)
+      popup.reposition({30, 30, 1, 1}, width: 120)
+      event = next_event(popup, ResizeEvent)
+      event.width.should eq 120
+      {popup.x, popup.y}.should eq({30, 31})
+    end
+  end
+
+  it "flips to stay on screen" do
+    with_parent do |window|
+      # The tiled window fills the screen, so its bottom is the screen's.
+      until window.height == Nested::HEIGHT
+        next_event(window, ResizeEvent)
+      end
+      popup = Popup.new(window, 100, 100, anchor_rect: {10, window.height - 10, 1, 1})
+      (popup.y + popup.height).should be <= window.height
+    end
+  end
+end
+
+describe Subsurface do
+  it "sits on its parent and moves" do
+    with_parent do |window|
+      sub = Subsurface.new(window, 50, 40, x: 5, y: 6)
+      fill(sub)
+      {sub.width, sub.height, sub.x, sub.y}.should eq({50, 40, 5, 6})
+      next_event(sub, ResizeEvent).width.should eq 50
+      sub.position(20, 30)
+      {sub.x, sub.y}.should eq({20, 30})
+      sub.resize(60, 60)
+      next_event(sub, ResizeEvent).height.should eq 60
+      other = Subsurface.new(window, 10, 10)
+      sub.place_above(other)
+      expect_raises(ArgumentError) { sub.place_above(sub) }
+      window.close
+      sub.closed?.should be_true
+    end
+  end
+end
+
+describe LayerSurface do
+  it "stretches along anchored edges" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    LayerSurface.supported?.should be_true
+    bar = LayerSurface.new(0, 30, anchor: Edges::Top | Edges::Left | Edges::Right, exclusive_zone: 30, namespace: "panel")
+    begin
+      fill(bar)
+      {bar.width, bar.height}.should eq({Nested::WIDTH, 30})
+      menu = Popup.new(bar, 80, 80, anchor_rect: {0, 0, 1, 30})
+      fill(menu)
+      menu.y.should eq 30
+      bar.layer = LayerSurface::Layer::Overlay
+      bar.layer.should eq LayerSurface::Layer::Overlay
+      settle(bar)
+      bar.resize(200, 30)
+      bar.anchor = Edges::Top
+      next_event(bar, ResizeEvent).width.should eq 200
+    ensure
+      bar.close
+    end
+  end
+
+  it "needs both edges anchored for a zero size" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    expect_raises(ArgumentError) { LayerSurface.new(0, 30, anchor: Edges::Top) }
+  end
+end
+
+describe SessionLock do
+  it "locks with a surface per output and unlocks" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    SessionLock.supported?.should be_true
+    lock = SessionLock.new
+    lock.locked?.should be_true
+    output = Fenestra.outputs.first
+    surface = lock.surface(output)
+    fill(surface)
+    {surface.width, surface.height}.should eq({Nested::WIDTH, Nested::HEIGHT})
+    expect_raises(Error) { lock.surface(output) }
+    lock.unlock
+    surface.closed?.should be_true
+    lock.finished?.should be_true
+  end
+end
