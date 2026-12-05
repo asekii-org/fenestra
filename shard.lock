@@ -1,2 +1,6 @@
 version: 2.0
-shards: {}
+shards:
+  wayland:
+    git: https://github.com/asekii-org/wayland.git
+    version: 0.1.0
+

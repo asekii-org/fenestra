@@ -64,7 +64,7 @@ module Fenestra
 
     # ameba:disable Metrics/CyclomaticComplexity
     private def initialize
-      @display = LibWayland.wl_display_connect(nil)
+      @display = Wayland::LibWayland.wl_display_connect(nil)
       raise Error.new("Cannot connect to a Wayland compositor (is WAYLAND_DISPLAY set?)") if @display.null?
       wl_display = Wayland::WlDisplay.new(@display)
       @registry = wl_display.get_registry
@@ -216,24 +216,24 @@ module Fenestra
     # Reads and dispatches events, waiting up to *timeout_ms* milliseconds
     # (-1: no limit) for the first; returns early on `#wake`.
     def pump(timeout_ms : Int32) : Nil
-      while LibWayland.wl_display_prepare_read(@display) != 0
-        LibWayland.wl_display_dispatch_pending(@display)
+      while Wayland::LibWayland.wl_display_prepare_read(@display) != 0
+        Wayland::LibWayland.wl_display_dispatch_pending(@display)
         Wayland.raise_pending
       end
-      LibWayland.wl_display_flush(@display)
+      Wayland::LibWayland.wl_display_flush(@display)
       if wait = keyboard_input.repeat_wait
         timeout_ms = timeout_ms < 0 ? wait : Math.min(timeout_ms, wait)
       end
-      fds = [LibSys::PollFd.new(fd: LibWayland.wl_display_get_fd(@display), events: LibSys::POLLIN),
+      fds = [LibSys::PollFd.new(fd: Wayland::LibWayland.wl_display_get_fd(@display), events: LibSys::POLLIN),
              LibSys::PollFd.new(fd: @wake_fd, events: LibSys::POLLIN)]
       polled = @fd_watches.poll_fds(fds)
       ready = LibSys.poll(fds.to_unsafe, fds.size, timeout_ms)
       if ready > 0 && fds[0].revents & LibSys::POLLIN != 0
-        LibWayland.wl_display_read_events(@display)
+        Wayland::LibWayland.wl_display_read_events(@display)
       else
-        LibWayland.wl_display_cancel_read(@display)
+        Wayland::LibWayland.wl_display_cancel_read(@display)
       end
-      LibWayland.wl_display_dispatch_pending(@display)
+      Wayland::LibWayland.wl_display_dispatch_pending(@display)
       Wayland.raise_pending
       check_error
       if ready > 0 && fds[1].revents != 0
@@ -243,22 +243,22 @@ module Fenestra
       end
       @woken = true if ready > 0 && @fd_watches.dispatch(fds, polled)
       keyboard_input.repeat
-      LibWayland.wl_display_flush(@display)
+      Wayland::LibWayland.wl_display_flush(@display)
     end
 
     # Dispatches events already read and sends pending requests.
     def roundtrip : Nil
-      LibWayland.wl_display_roundtrip(@display)
+      Wayland::LibWayland.wl_display_roundtrip(@display)
       Wayland.raise_pending
       check_error
     end
 
     def flush : Nil
-      LibWayland.wl_display_flush(@display)
+      Wayland::LibWayland.wl_display_flush(@display)
     end
 
     private def check_error : Nil
-      code = LibWayland.wl_display_get_error(@display)
+      code = Wayland::LibWayland.wl_display_get_error(@display)
       raise Error.new("The Wayland connection failed: #{Errno.new(code).message}") if code != 0
     end
 

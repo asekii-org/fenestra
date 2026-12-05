@@ -1,7 +1,3 @@
-require "./protocols"
-
-Fenestra::Wayland.register(Fenestra::Wayland::SPEC_PROTOCOL)
-
 @[Link("xkbcommon")]
 lib LibXkbNames
   struct RuleNames
@@ -74,7 +70,7 @@ class Injector
   @time = 0_u32
 
   def initialize
-    @display = LibWayland.wl_display_connect(nil)
+    @display = Wayland::LibWayland.wl_display_connect(nil)
     raise "cannot connect to the nested compositor" if @display.null?
     registry = Wayland::WlDisplay.new(@display).get_registry
     globals = {} of String => {UInt32, UInt32}
@@ -108,7 +104,7 @@ class Injector
   end
 
   def roundtrip : Nil
-    LibWayland.wl_display_roundtrip(@display)
+    Wayland::LibWayland.wl_display_roundtrip(@display)
   end
 
   private def tick : UInt32

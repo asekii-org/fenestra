@@ -1,5 +1,5 @@
 name: fenestra
-version: 0.1.7
+version: 0.1.8
 
 authors:
   - shpeckman
@@ -12,6 +12,11 @@ description: |
 crystal: ">= 1.22.0"
 
 license: MIT
+
+dependencies:
+  wayland:
+    github: asekii-org/wayland
+    version: "~> 0.1"
 
 libraries:
   wayland-client: ">= 1.22"

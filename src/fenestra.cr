@@ -1,8 +1,7 @@
+require "wayland"
 require "./fenestra/lib/wayland"
 require "./fenestra/lib/xkb"
 require "./fenestra/lib/egl"
-require "./fenestra/wayland/proxy"
-require "./fenestra/wayland/protocols"
 require "./fenestra/key"
 require "./fenestra/event"
 require "./fenestra/keyboard"
@@ -27,8 +26,7 @@ module Fenestra
 
   # Raised when the compositor or the graphics driver cannot do what was
   # asked.
-  class Error < Exception
-  end
+  alias Error = ::Wayland::Error
 
   # :nodoc:
   def self.now_ms : Float64
