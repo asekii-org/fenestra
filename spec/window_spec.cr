@@ -178,4 +178,13 @@ describe Window do
       window.clipboard.should eq "fenestra clipboard"
     end
   end
+
+  it "shares the clipboard with other programs" do
+    with_window do |window, session|
+      window.clipboard = "from fenestra"
+      session.clipboard.text { window.wait_events(10.milliseconds) }.should eq "from fenestra"
+      session.clipboard.text = "from elsewhere"
+      window.clipboard.should eq "from elsewhere"
+    end
+  end
 end

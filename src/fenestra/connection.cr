@@ -300,6 +300,7 @@ module Fenestra
 
     # Returns the clipboard's text, nil when it holds none.
     def clipboard : String?
+      roundtrip
       @data_device.try &.clipboard
     end
 
