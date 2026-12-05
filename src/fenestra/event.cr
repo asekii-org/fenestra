@@ -280,24 +280,50 @@ module Fenestra
     Right  = 8
   end
 
+  # :nodoc:
+  # The on/off states of a toplevel, packed for `StateEvent` and `Window`.
+  @[Flags]
+  enum WindowStates : UInt8
+    Maximized
+    Fullscreen
+    Activated
+    Suspended
+    Decorated
+  end
+
   # The window was maximized, made fullscreen, activated, tiled,
   # suspended or (un)decorated, or stopped being so.
   struct StateEvent
-    getter? maximized : Bool
-    getter? fullscreen : Bool
-    getter? activated : Bool
     # The edges the window is tiled against: the compositor placed it next
     # to other windows or a screen edge on these sides, and it should not
     # draw shadows or rounded corners there.
     getter tiled : Edges
+
+    # :nodoc:
+    def initialize(@states : WindowStates, @tiled : Edges = Edges::None)
+    end
+
+    def maximized? : Bool
+      @states.maximized?
+    end
+
+    def fullscreen? : Bool
+      @states.fullscreen?
+    end
+
+    def activated? : Bool
+      @states.activated?
+    end
+
     # Whether the window is hidden from the user, such as on another
     # workspace or covered; it may stop drawing.
-    getter? suspended : Bool
-    # Whether the compositor draws the window's title bar and border.
-    getter? decorated : Bool
+    def suspended? : Bool
+      @states.suspended?
+    end
 
-    def initialize(@maximized : Bool, @fullscreen : Bool, @activated : Bool, @tiled : Edges = Edges::None,
-                   @suspended : Bool = false, @decorated : Bool = true)
+    # Whether the compositor draws the window's title bar and border.
+    def decorated? : Bool
+      @states.decorated?
     end
   end
 

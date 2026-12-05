@@ -1,4 +1,5 @@
 require "./capture"
+require "./surface/*"
 
 module Fenestra
   # A surface on screen: pixels or OpenGL to show, and the keyboard, mouse
@@ -21,7 +22,6 @@ module Fenestra
     getter height : Int32
     # The number of device pixels per logical pixel.
     getter scale : Float64 = 1.0
-    getter? focused = false
     getter? should_close = false
     getter? closed = false
     getter cursor = Cursor::Default
@@ -53,22 +53,10 @@ module Fenestra
     @children = [] of Surface
     @owner : Surface?
 
-    # State lookups.
-    @keys_down = Set(Key).new
-    @keys_pressed = Set(Key).new
-    @keys_released = Set(Key).new
-    @buttons_down = MouseButtons::None
-    @buttons_pressed = MouseButtons::None
-    @buttons_released = MouseButtons::None
-    @mouse = {0.0, 0.0}
-    @mouse_inside = false
-    @mods = Mods::None
+    @input = InputState.new
     @drained = true
 
-    # GL.
-    @egl_window = Pointer(Void).null
-    @gl_context = Pointer(Void).null
-    @gl_surface = Pointer(Void).null
+    @gl : GLContext?
 
     # Creates the `wl_surface` of a surface *width* x *height* logical
     # pixels, owned by *owner* when given; subclasses give it a role.
@@ -213,7 +201,7 @@ module Fenestra
     def close : Nil
       return if @closed
       @children.reverse_each &.close
-      finish_captures
+      capture.finish
       @closed = true
       @owner.try &.disown(self)
       @connection.remove(self)
@@ -269,7 +257,7 @@ module Fenestra
     # does not wait for events.
     def each_event(& : Event ->) : Nil
       @connection.pump(0)
-      check_timers
+      close_requested if capture.close_due?
       clear_edges
       while event = @events.shift?
         take(event)
@@ -282,7 +270,7 @@ module Fenestra
     def poll_event : Event?
       if @events.empty?
         @connection.pump(0)
-        check_timers
+        close_requested if capture.close_due?
       end
       if @drained
         clear_edges
@@ -311,9 +299,9 @@ module Fenestra
         return unless @events.empty?
         left = deadline ? (deadline - Fenestra.now_ms).ceil.to_i : -1
         return if deadline && left <= 0
-        left = capture_timeout(left)
+        left = capture.timeout(left)
         @connection.pump(left)
-        check_timers
+        close_requested if capture.close_due?
         return if @connection.woken?
       end
     end
@@ -361,7 +349,7 @@ module Fenestra
 
     # Queues a key event, with the text it types; capture keys are taken.
     protected def key(event : KeyEvent) : Nil
-      return if capture_key(event)
+      return if capture.key(event, pixel_width, pixel_height)
       @events << event
       held = event.mods & (Mods::Control | Mods::Alt | Mods::Super)
       if (text = event.text) && held.none? && !event.action.release?
@@ -370,92 +358,69 @@ module Fenestra
     end
 
     private def take(event : Event) : Nil
-      case event
-      when KeyEvent
-        @mods = event.mods
-        case event.action
-        when .press?
-          @keys_down << event.key
-          @keys_pressed << event.key
-        when .release?
-          @keys_down.delete(event.key)
-          @keys_released << event.key
-        end
-      when MouseEvent
-        @mods = event.mods
-        @mouse = {event.x, event.y}
-        @buttons_down = event.buttons
-        case event
-        when MousePressEvent   then @buttons_pressed |= event.button.flag
-        when MouseReleaseEvent then @buttons_released |= event.button.flag
-        when MouseEnterEvent   then @mouse_inside = true
-        when MouseLeaveEvent   then @mouse_inside = false
-        end
-      when FocusEvent
-        @focused = event.focused?
-        @mods = Mods::None unless @focused
-      end
+      @input.take(event)
       @callbacks.each &.call(event)
     end
 
     private def clear_edges : Nil
-      @keys_pressed.clear
-      @keys_released.clear
-      @buttons_pressed = MouseButtons::None
-      @buttons_released = MouseButtons::None
+      @input.clear_edges
     end
 
     # State lookups.
 
     # Returns whether *key* is held down.
     def key_down?(key : Key) : Bool
-      @keys_down.includes?(key)
+      @input.key_down?(key)
     end
 
     # Returns whether *key* went down among the events taken last; key
     # repeats do not count.
     def key_pressed?(key : Key) : Bool
-      @keys_pressed.includes?(key)
+      @input.key_pressed?(key)
     end
 
     # Returns whether *key* went up among the events taken last.
     def key_released?(key : Key) : Bool
-      @keys_released.includes?(key)
+      @input.key_released?(key)
     end
 
     # Returns whether *button* is held down.
     def mouse_down?(button : MouseButton) : Bool
-      @buttons_down.includes?(button)
+      @input.mouse_down?(button)
     end
 
     # Returns whether *button* went down among the events taken last.
     def mouse_pressed?(button : MouseButton) : Bool
-      @buttons_pressed.includes?(button)
+      @input.mouse_pressed?(button)
     end
 
     # Returns whether *button* went up among the events taken last.
     def mouse_released?(button : MouseButton) : Bool
-      @buttons_released.includes?(button)
+      @input.mouse_released?(button)
     end
 
     # Returns the mouse buttons held down.
     def mouse_buttons : MouseButtons
-      @buttons_down
+      @input.buttons
     end
 
     # Returns the pointer's last position in logical pixels.
     def mouse_position : {Float64, Float64}
-      @mouse
+      @input.mouse
     end
 
     # Returns whether the pointer is over the surface.
     def mouse_inside? : Bool
-      @mouse_inside
+      @input.mouse_inside?
+    end
+
+    def focused? : Bool
+      @input.focused?
     end
 
     # Returns the modifiers held, as of the events taken last.
     def mods : Mods
-      @mods
+      @input.mods
     end
 
     # Surface events.
@@ -484,8 +449,8 @@ module Fenestra
 
     private def resized_now : Nil
       @blur_effect.try { |effect| blur_region(effect) }
-      unless @egl_window.null?
-        LibWaylandEGL.wl_egl_window_resize(@egl_window, pixel_width, pixel_height, 0, 0)
+      if gl = @gl
+        gl.resize(pixel_width, pixel_height)
         place_buffer
       end
       @events << ResizeEvent.new(@width, @height, pixel_width, pixel_height, @scale)
@@ -520,7 +485,7 @@ module Fenestra
     # Raises `ArgumentError` when the size does not match.
     def blit(rgba : Bytes, width : Int32, height : Int32) : Nil
       raise ArgumentError.new("Expected #{width * height * 4} bytes, got #{rgba.size}") if rgba.size != width * height * 4
-      raise Error.new("blit on a surface with an OpenGL context") unless @gl_context.null?
+      raise Error.new("blit on a surface with an OpenGL context") if @gl
       buffer = @shm_buffers.find { |b| !b.busy? && b.width == width && b.height == height }
       unless buffer
         @shm_buffers.reject! do |b|
@@ -538,8 +503,7 @@ module Fenestra
       request_frame
       @surface.commit
       @connection.flush
-      @last_source = buffer
-      captured(width, height) { rgba.dup }
+      capture.shown(buffer, width, height) { rgba.dup }
     end
 
     # Returns whether the compositor takes dma-bufs for `#present`.
@@ -553,7 +517,7 @@ module Fenestra
     # Raises `Error` when the compositor does not take dma-bufs (see
     # `#dmabuf?`).
     def present(buffer : Dmabuf, &on_release : ->) : Nil
-      raise Error.new("present on a surface with an OpenGL context") unless @gl_context.null?
+      raise Error.new("present on a surface with an OpenGL context") if @gl
       wl_buffer = buffer.wl_buffer(@connection, &on_release)
       place_buffer
       @surface.attach(wl_buffer, 0, 0)
@@ -561,8 +525,7 @@ module Fenestra
       request_frame
       @surface.commit
       @connection.flush
-      @last_source = buffer
-      captured(buffer.width, buffer.height) { @connection.egl.read(buffer) }
+      capture.shown(buffer, buffer.width, buffer.height) { @connection.egl.read(buffer) }
     end
 
     # OpenGL.
@@ -573,57 +536,42 @@ module Fenestra
     # Load GL functions with `Fenestra.gl_proc_address`. A surface
     # with a context shows frames with `#swap_buffers` only.
     def create_gl_context(hints : GLHints = GLHints.new) : Nil
-      raise Error.new("The surface already has an OpenGL context") unless @gl_context.null?
+      raise Error.new("The surface already has an OpenGL context") if @gl
       raise Error.new("A surface with OpenGL cannot also blit or present") unless @shm_buffers.empty?
-      @egl_window = LibWaylandEGL.wl_egl_window_create(@surface.to_unsafe, pixel_width, pixel_height)
-      raise Error.new("Cannot create a wl_egl_window") if @egl_window.null?
+      gl = GLContext.new(@connection.egl, @surface, pixel_width, pixel_height, hints)
+      @gl = gl
       place_buffer
-      @gl_context, @gl_surface = @connection.egl.window(hints, @egl_window)
-      make_current
+      gl.make_current
     end
 
     # Makes the surface's OpenGL context current on the calling thread.
     def make_current : Nil
-      raise Error.new("The surface has no OpenGL context") if @gl_context.null?
-      LibEGL.eglMakeCurrent(@connection.egl.display, @gl_surface, @gl_surface, @gl_context)
+      gl.make_current
     end
 
     # Shows what was drawn with OpenGL since the last swap.
     def swap_buffers : Nil
-      raise Error.new("The surface has no OpenGL context") if @gl_context.null?
-      @last_source = nil
-      captured(pixel_width, pixel_height) { read_gl }
+      gl = self.gl
+      capture.shown(nil, pixel_width, pixel_height) { gl.read(pixel_width, pixel_height) }
       request_frame
-      LibEGL.eglSwapBuffers(@connection.egl.display, @gl_surface)
+      gl.swap
     end
 
     # Sets how many compositor frames `#swap_buffers` waits for; 0 does
     # not wait.
     def swap_interval=(interval : Int32) : Int32
-      make_current
-      LibEGL.eglSwapInterval(@connection.egl.display, interval)
-      interval
+      gl = self.gl
+      gl.make_current
+      gl.interval = interval
     end
 
-    private def read_gl : Bytes
-      binding = 0
-      GL.get_integer.call(0x8CA6_u32, pointerof(binding))
-      GL.bind_framebuffer.call(GL::FRAMEBUFFER, 0_u32)
-      bytes = GL.read(pixel_width, pixel_height)
-      GL.bind_framebuffer.call(GL::FRAMEBUFFER, binding.to_u32)
-      bytes
+    private def gl : GLContext
+      @gl || raise Error.new("The surface has no OpenGL context")
     end
 
     private def destroy_gl : Nil
-      return if @gl_context.null?
-      display = @connection.egl.display
-      if LibEGL.eglGetCurrentContext == @gl_context
-        LibEGL.eglMakeCurrent(display, Pointer(Void).null, Pointer(Void).null, Pointer(Void).null)
-      end
-      LibEGL.eglDestroySurface(display, @gl_surface)
-      LibEGL.eglDestroyContext(display, @gl_context)
-      LibWaylandEGL.wl_egl_window_destroy(@egl_window)
-      @gl_context = @gl_surface = @egl_window = Pointer(Void).null
+      @gl.try &.destroy
+      @gl = nil
     end
 
     # Cursor and pointer.

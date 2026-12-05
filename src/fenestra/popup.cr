@@ -48,14 +48,58 @@ module Fenestra
     # The y position, in logical pixels, relative to the parent.
     getter y = 0
     getter parent : Window | Popup | LayerSurface
+
+    # Where a popup goes on its parent; builds the positioner for it.
+    private struct Placement
+      getter anchor_rect : {Int32, Int32, Int32, Int32}
+      getter anchor : Anchor
+      getter gravity : Anchor
+      getter adjust : Adjust
+      getter offset : {Int32, Int32}
+
+      def initialize(@anchor_rect, @anchor, @gravity, @adjust, @offset)
+      end
+
+      def positioner(wm_base : Wayland::XdgWmBase, parent : Surface, width : Int32, height : Int32) : Wayland::XdgPositioner
+        positioner = wm_base.create_positioner
+        positioner.set_size(width, height)
+        positioner.set_anchor_rect(*@anchor_rect)
+        positioner.set_anchor(@anchor.value)
+        positioner.set_gravity(@gravity.value)
+        positioner.set_constraint_adjustment(@adjust.value)
+        positioner.set_offset(*@offset)
+        if positioner.version >= 3
+          positioner.set_reactive
+          positioner.set_parent_size(parent.width, parent.height)
+        end
+        positioner
+      end
+    end
+
+    @placement : Placement
+
     # The rectangle of the parent, `{x, y, width, height}` in logical
     # pixels, the popup is placed against.
-    getter anchor_rect : {Int32, Int32, Int32, Int32}
-    getter anchor : Anchor
-    getter gravity : Anchor
-    getter adjust : Adjust
+    def anchor_rect : {Int32, Int32, Int32, Int32}
+      @placement.anchor_rect
+    end
+
+    def anchor : Anchor
+      @placement.anchor
+    end
+
+    def gravity : Anchor
+      @placement.gravity
+    end
+
+    def adjust : Adjust
+      @placement.adjust
+    end
+
     # The offset, in logical pixels, from the anchor point.
-    getter offset : {Int32, Int32}
+    def offset : {Int32, Int32}
+      @placement.offset
+    end
 
     protected getter xdg : Wayland::XdgSurface
 
@@ -71,14 +115,15 @@ module Fenestra
     # click elsewhere; open it from the key or mouse press that asks for it.
     # Raises `Error` when *parent* is closed.
     def initialize(@parent : Window | Popup | LayerSurface, width : Int32, height : Int32, *,
-                   @anchor_rect : {Int32, Int32, Int32, Int32} = {0, 0, 1, 1}, @anchor : Anchor = Anchor::BottomLeft,
-                   @gravity : Anchor = Anchor::BottomRight, @adjust : Adjust = Adjust::SlideX | Adjust::SlideY | Adjust::FlipY,
-                   @offset : {Int32, Int32} = {0, 0}, grab : Bool = false)
+                   anchor_rect : {Int32, Int32, Int32, Int32} = {0, 0, 1, 1}, anchor : Anchor = Anchor::BottomLeft,
+                   gravity : Anchor = Anchor::BottomRight, adjust : Adjust = Adjust::SlideX | Adjust::SlideY | Adjust::FlipY,
+                   offset : {Int32, Int32} = {0, 0}, grab : Bool = false)
       raise ArgumentError.new("Popup size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height, @parent)
+      @placement = Placement.new(anchor_rect, anchor, gravity, adjust, offset)
       @xdg = @connection.wm_base.get_xdg_surface(@surface)
       @xdg.on_event { |opcode, args| configure(args[0].u) if opcode == Wayland::XdgSurface::ON_CONFIGURE }
-      positioner = Popup.positioner(@connection.wm_base, @parent, width, height, @anchor_rect, @anchor, @gravity, @adjust, @offset)
+      positioner = @placement.positioner(@connection.wm_base, @parent, width, height)
       parent = @parent
       xdg_parent = case parent
                    when Window then parent.xdg
@@ -98,36 +143,17 @@ module Fenestra
     # given; *width* and *height* resize it. A `ResizeEvent` follows when
     # the size changes. Raises `Error` when the compositor cannot move a
     # popup, which then needs closing and opening again.
-    def reposition(anchor_rect : {Int32, Int32, Int32, Int32} = @anchor_rect, *, width : Int32 = @width,
-                   height : Int32 = @height, anchor : Anchor = @anchor, gravity : Anchor = @gravity,
-                   adjust : Adjust = @adjust, offset : {Int32, Int32} = @offset) : Nil
+    def reposition(anchor_rect : {Int32, Int32, Int32, Int32} = self.anchor_rect, *, width : Int32 = @width,
+                   height : Int32 = @height, anchor : Anchor = self.anchor, gravity : Anchor = self.gravity,
+                   adjust : Adjust = self.adjust, offset : {Int32, Int32} = self.offset) : Nil
       raise Error.new("The compositor cannot move popups") if @popup.version < 3
       raise ArgumentError.new("Popup size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
-      @anchor_rect, @anchor, @gravity, @adjust, @offset = anchor_rect, anchor, gravity, adjust, offset
-      positioner = Popup.positioner(@connection.wm_base, @parent, width, height, @anchor_rect, @anchor, @gravity, @adjust, @offset)
+      @placement = Placement.new(anchor_rect, anchor, gravity, adjust, offset)
+      positioner = @placement.positioner(@connection.wm_base, @parent, width, height)
       @reposition_token &+= 1
       @popup.reposition(positioner, @reposition_token)
       positioner.destroy
       @connection.flush
-    end
-
-    # A class method: `.new` needs a positioner before every instance
-    # variable is set.
-    protected def self.positioner(wm_base : Wayland::XdgWmBase, parent : Surface, width : Int32, height : Int32,
-                                  anchor_rect : {Int32, Int32, Int32, Int32}, anchor : Anchor, gravity : Anchor,
-                                  adjust : Adjust, offset : {Int32, Int32}) : Wayland::XdgPositioner
-      positioner = wm_base.create_positioner
-      positioner.set_size(width, height)
-      positioner.set_anchor_rect(*anchor_rect)
-      positioner.set_anchor(anchor.value)
-      positioner.set_gravity(gravity.value)
-      positioner.set_constraint_adjustment(adjust.value)
-      positioner.set_offset(*offset)
-      if positioner.version >= 3
-        positioner.set_reactive
-        positioner.set_parent_size(parent.width, parent.height)
-      end
-      positioner
     end
 
     protected def destroy_role : Nil

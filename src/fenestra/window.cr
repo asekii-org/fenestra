@@ -42,18 +42,49 @@ module Fenestra
     end
 
     getter title : String
-    getter? maximized = false
-    getter? fullscreen = false
-    getter? activated = false
     getter? resizable : Bool
-    # Whether the compositor draws the title bar and border; false on
-    # compositors that leave decorations to the program.
-    getter? decorated = false
     # The edges the window is tiled against (see `StateEvent#tiled`).
     getter tiled = Edges::None
-    # Whether the window is hidden from the user (see `StateEvent#suspended?`).
-    getter? suspended = false
     getter capabilities = Capabilities::All
+
+    private STATE_FLAGS = {
+      Wayland::XdgToplevel::State::MAXIMIZED  => WindowStates::Maximized,
+      Wayland::XdgToplevel::State::FULLSCREEN => WindowStates::Fullscreen,
+      Wayland::XdgToplevel::State::ACTIVATED  => WindowStates::Activated,
+      Wayland::XdgToplevel::State::SUSPENDED  => WindowStates::Suspended,
+    }
+
+    private TILED_EDGES = {
+      Wayland::XdgToplevel::State::TILED_LEFT   => Edges::Left,
+      Wayland::XdgToplevel::State::TILED_RIGHT  => Edges::Right,
+      Wayland::XdgToplevel::State::TILED_TOP    => Edges::Top,
+      Wayland::XdgToplevel::State::TILED_BOTTOM => Edges::Bottom,
+    }
+    @states = WindowStates::None
+
+    def maximized? : Bool
+      @states.maximized?
+    end
+
+    def fullscreen? : Bool
+      @states.fullscreen?
+    end
+
+    def activated? : Bool
+      @states.activated?
+    end
+
+    # Whether the compositor draws the title bar and border; false on
+    # compositors that leave decorations to the program.
+    def decorated? : Bool
+      @states.decorated?
+    end
+
+    # Whether the window is hidden from the user (see `StateEvent#suspended?`).
+    def suspended? : Bool
+      @states.suspended?
+    end
+
     # The largest size, in logical pixels, the window can usefully take,
     # such as the work area of its screen; nil until the compositor says.
     getter bounds : {Int32, Int32}?
@@ -110,7 +141,7 @@ module Fenestra
       if token = ENV.delete("XDG_ACTIVATION_TOKEN")
         @connection.activation.try &.activate(token, @surface)
       end
-      setup_capture
+      capture.setup(pixel_width, pixel_height)
     end
 
     # Sets the title.
@@ -375,25 +406,13 @@ module Fenestra
       first = !@configured
       resized = configure_size(*@pending_size)
       states = @pending_states
-      maximized = states.includes?(Wayland::XdgToplevel::State::MAXIMIZED)
-      fullscreen = states.includes?(Wayland::XdgToplevel::State::FULLSCREEN)
-      activated = states.includes?(Wayland::XdgToplevel::State::ACTIVATED)
-      suspended = states.includes?(Wayland::XdgToplevel::State::SUSPENDED)
-      tiled = Edges::None
-      tiled |= Edges::Left if states.includes?(Wayland::XdgToplevel::State::TILED_LEFT)
-      tiled |= Edges::Right if states.includes?(Wayland::XdgToplevel::State::TILED_RIGHT)
-      tiled |= Edges::Top if states.includes?(Wayland::XdgToplevel::State::TILED_TOP)
-      tiled |= Edges::Bottom if states.includes?(Wayland::XdgToplevel::State::TILED_BOTTOM)
-      decorated = @decoration ? @pending_decorated : false
-      if first || maximized != @maximized || fullscreen != @fullscreen || activated != @activated ||
-         tiled != @tiled || suspended != @suspended || decorated != @decorated
-        @maximized = maximized
-        @fullscreen = fullscreen
-        @activated = activated
+      flags = STATE_FLAGS.reduce(WindowStates::None) { |all, (state, flag)| states.includes?(state) ? all | flag : all }
+      flags |= WindowStates::Decorated if @decoration && @pending_decorated
+      tiled = TILED_EDGES.reduce(Edges::None) { |all, (state, edge)| states.includes?(state) ? all | edge : all }
+      if first || flags != @states || tiled != @tiled
+        @states = flags
         @tiled = tiled
-        @suspended = suspended
-        @decorated = decorated
-        @events << StateEvent.new(maximized, fullscreen, activated, tiled, suspended, decorated)
+        @events << StateEvent.new(flags, tiled)
       end
       resized_now if resized
     end
