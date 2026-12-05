@@ -3,7 +3,7 @@ require "./spec_helper"
 include Fenestra
 
 # Runs in the nested sway; skipped when sway is missing.
-SURFACES_NESTED = Nested.start
+SURFACES_NESTED = SESSION
 
 private def with_parent(&)
   unless SURFACES_NESTED
@@ -31,7 +31,7 @@ describe Output do
     next pending!("sway is not installed") unless SURFACES_NESTED
     output = Fenestra.outputs.first
     output.name.should eq "HEADLESS-1"
-    {output.width, output.height}.should eq({Nested::WIDTH, Nested::HEIGHT})
+    {output.width, output.height}.should eq({800, 600})
     output.scale.should eq 1
   end
 end
@@ -108,7 +108,7 @@ describe Popup do
   it "flips to stay on screen" do
     with_parent do |window|
       # The tiled window fills the screen, so its bottom is the screen's.
-      until window.height == Nested::HEIGHT
+      until window.height == 600
         next_event(window, ResizeEvent)
       end
       popup = Popup.new(window, 100, 100, anchor_rect: {10, window.height - 10, 1, 1})
@@ -144,7 +144,7 @@ describe LayerSurface do
     bar = LayerSurface.new(0, 30, anchor: Edges::Top | Edges::Left | Edges::Right, exclusive_zone: 30, namespace: "panel")
     begin
       fill(bar)
-      {bar.width, bar.height}.should eq({Nested::WIDTH, 30})
+      {bar.width, bar.height}.should eq({800, 30})
       menu = Popup.new(bar, 80, 80, anchor_rect: {0, 0, 1, 30})
       fill(menu)
       menu.y.should eq 30
@@ -174,7 +174,7 @@ describe SessionLock do
     output = Fenestra.outputs.first
     surface = lock.surface(output)
     fill(surface)
-    {surface.width, surface.height}.should eq({Nested::WIDTH, Nested::HEIGHT})
+    {surface.width, surface.height}.should eq({800, 600})
     expect_raises(Error) { lock.surface(output) }
     lock.unlock
     surface.closed?.should be_true

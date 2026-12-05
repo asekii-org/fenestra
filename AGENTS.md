@@ -123,9 +123,11 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   `wake`.
 - Window sizes are logical pixels; with fractional scaling, draw at
   `pixel_width`×`pixel_height`.
-- Headless tests: run a nested compositor, e.g. `sway` with
-  `WLR_BACKENDS=headless WLR_RENDERER=pixman`, and point `WAYLAND_DISPLAY`
-  at it.
+- Headless tests: the `poltergeist` shard (`asekii-org/poltergeist`)
+  starts a headless sway with a virtual keyboard and pointer;
+  `Poltergeist::Nested.new(w, h).tap(&.export)` before opening windows.
+  By hand: `sway` with `WLR_BACKENDS=headless WLR_RENDERER=pixman`, and
+  point `WAYLAND_DISPLAY` at it.
 - `blur = true` only shows where the drawn pixels are translucent: create
   the GL context with alpha (the default) and clear with alpha below 1.
   KWin blurs only when its Blur desktop effect is on; `blur?` cannot see

@@ -4,10 +4,10 @@ include Fenestra
 
 private def us_keyboard : Keyboard
   context = LibXkb.xkb_context_new(0)
-  names = LibXkbNames::RuleNames.new(rules: "evdev", model: "pc105", layout: "us", variant: "".to_unsafe, options: "".to_unsafe)
-  keymap = LibXkbNames.xkb_keymap_new_from_names(context, pointerof(names), 0)
+  names = Poltergeist::LibXkb::RuleNames.new(rules: "evdev", model: "pc105", layout: "us", variant: "".to_unsafe, options: "".to_unsafe)
+  keymap = Poltergeist::LibXkb.xkb_keymap_new_from_names(context, pointerof(names), 0)
   keyboard = Keyboard.new
-  keyboard.keymap = String.new(LibXkbNames.xkb_keymap_get_as_string(keymap, 1))
+  keyboard.keymap = String.new(Poltergeist::LibXkb.xkb_keymap_get_as_string(keymap, 1))
   keyboard
 end
 

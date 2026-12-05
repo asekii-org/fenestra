@@ -4,10 +4,8 @@ include Fenestra
 
 # Every example needs the nested compositor; they are skipped when sway
 # is missing.
-NESTED = Nested.start
-
 private def with_window(&)
-  unless NESTED
+  unless session = SESSION
     pending!("sway is not installed")
     return
   end
@@ -15,11 +13,9 @@ private def with_window(&)
   window.screenshot_key = nil
   window.record_key = nil
   window.blit(Bytes.new(400 * 300 * 4, 128_u8), 400, 300)
-  injector = Injector.new
-  # The seat gains its keyboard and pointer only with the injector.
   settle(window, 200)
   begin
-    yield window, injector
+    yield window, session
   ensure
     window.close
   end
@@ -28,8 +24,8 @@ end
 describe Window do
   it "fills the tiled output and reports focus" do
     with_window do |window, _|
-      window.width.should eq Nested::WIDTH
-      window.height.should eq Nested::HEIGHT
+      window.width.should eq 800
+      window.height.should eq 600
       window.focused?.should be_true
       window.activated?.should be_true
     end
@@ -37,20 +33,20 @@ describe Window do
 
   it "reports keys, text and key state" do
     with_window do |window, input|
-      input.tap(30_u32)
+      input.keyboard.tap(:a)
       event = next_event(window, KeyEvent)
       event.key.should eq Key::A
       event.action.should eq KeyAction::Press
       next_event(window, TextEvent).text.should eq "a"
       next_event(window, KeyEvent).action.should eq KeyAction::Release
 
-      input.tap(30_u32, shift: true)
+      input.keyboard.tap(:a, :shift)
       next_event(window, TextEvent).text.should eq "A"
 
-      input.key(44_u32, true)
+      input.keyboard.press(:z)
       settle(window)
       window.key_down?(Key::Z).should be_true
-      input.key(44_u32, false)
+      input.keyboard.release(:z)
       settle(window)
       window.key_down?(Key::Z).should be_false
     end
@@ -58,7 +54,7 @@ describe Window do
 
   it "reports pointer motion, buttons with click counts and the wheel" do
     with_window do |window, input|
-      input.move(100, 50)
+      input.pointer.move_to(100, 50)
       motion = next_event(window, MouseMotionEvent)
       motion.x.should eq 100.0
       motion.y.should eq 50.0
@@ -67,7 +63,7 @@ describe Window do
       window.mouse_position.should eq({100.0, 50.0})
       window.mouse_inside?.should be_true
 
-      input.click
+      input.pointer.click
       press = next_event(window, MousePressEvent)
       press.button.should eq MouseButton::Left
       press.buttons.should eq MouseButtons::Left
@@ -77,22 +73,22 @@ describe Window do
       release.count.should eq 1
       release.serial.should_not eq press.serial
       (release.time >= press.time).should be_true
-      input.click
+      input.pointer.click
       events = settle(window)
       events.compact_map(&.as?(MousePressEvent)).last.count.should eq 2
       events.compact_map(&.as?(MouseReleaseEvent)).last.count.should eq 2
 
-      input.button(true, 0x111_u32)
+      input.pointer.press(:right)
       settle(window)
       window.mouse_down?(MouseButton::Right).should be_true
       window.mouse_buttons.should eq MouseButtons::Right
-      input.move(110, 50)
+      input.pointer.move_to(110, 50)
       next_event(window, MouseMotionEvent).buttons.should eq MouseButtons::Right
-      input.button(false, 0x111_u32)
+      input.pointer.release(:right)
       settle(window)
       window.mouse_buttons.should eq MouseButtons::None
 
-      input.wheel(2)
+      input.pointer.wheel(dy: 2)
       scroll = next_event(window, ScrollEvent)
       scroll.dy.should eq 240.0
       scroll.unit.should eq ScrollUnit::Wheel
@@ -103,11 +99,11 @@ describe Window do
 
   it "reports touchpad scrolling as gestures in pixels" do
     with_window do |window, input|
-      input.move(100, 50)
+      input.pointer.move_to(100, 50)
       settle(window)
-      input.finger(-12.0)
-      input.finger(-30.0)
-      input.finger_stop
+      input.pointer.scroll(dy: -12.0)
+      input.pointer.scroll(dy: -30.0)
+      input.pointer.scroll_end
       scrolls = settle(window).compact_map(&.as?(ScrollEvent))
       scrolls.map(&.phase).should eq [ScrollPhase::Began, ScrollPhase::Continued, ScrollPhase::Ended]
       scrolls.map(&.dy).should eq [-12.0, -30.0, 0.0]
@@ -137,7 +133,7 @@ describe Window do
       everything = 0
       window.on(KeyEvent) { |e| keys << e.key }
       window.on(Event) { everything += 1 }
-      input.tap(48_u32)
+      input.keyboard.tap(:b)
       settle(window)
       keys.should eq [Key::B, Key::B]
       everything.should be >= 3
@@ -154,7 +150,7 @@ describe Window do
 
       window.captures = Dir.tempdir
       window.screenshot_key = Combo.new(Key::F12)
-      input.tap(88_u32)
+      input.keyboard.tap(:f12)
       settle(window).any?(KeyEvent).should be_false
       Dir.glob(File.join(Dir.tempdir, "fenestra-*.png")).each { |f| File.delete(f) }
     end

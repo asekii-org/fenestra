@@ -1,5 +1,5 @@
 name: fenestra
-version: 0.1.8
+version: 0.1.9
 
 authors:
   - shpeckman
@@ -16,6 +16,11 @@ license: MIT
 dependencies:
   wayland:
     github: asekii-org/wayland
+    version: "~> 0.1"
+
+development_dependencies:
+  poltergeist:
+    github: asekii-org/poltergeist
     version: "~> 0.1"
 
 libraries:
