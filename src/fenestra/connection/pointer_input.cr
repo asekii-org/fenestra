@@ -106,6 +106,7 @@ module Fenestra
         @relative = relative
       end
 
+      # ameba:disable Metrics/CyclomaticComplexity
       private def event(opcode : UInt32, args : Wayland::Args) : Nil
         case opcode
         when Wayland::WlPointer::ON_ENTER

@@ -57,6 +57,7 @@ module Fenestra
       # 120ths of a click, other devices in pixels as gestures between
       # `axis_stop`s. *legacy* pointers (before version 5) send no frames
       # or gestures.
+      # ameba:disable Metrics/CyclomaticComplexity
       def flush(clock : EventClock, legacy : Bool, & : Float64, Float64, ScrollUnit, ScrollSource, ScrollPhase, Time::Span, Bool ->) : Nil
         if @scrolled
           time = @time || clock.now

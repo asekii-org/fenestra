@@ -188,7 +188,7 @@ module Fenestra
           end
           rgb = pa[i] & 0xffffff
           index = @colors[rgb]? || begin
-            return nil if palette.size >= 256
+            return if palette.size >= 256
             @colors[rgb] = palette.size.to_u8.tap { palette << rgb }
           end
           @indices[dy * w + dx] = index
@@ -229,11 +229,11 @@ module Fenestra
           end
         end
         break if best < 0
-        a, b = split(boxes[best])
-        boxes[best] = a
-        scores[best] = score(a)
-        boxes << b
-        scores << score(b)
+        head, tail = split(boxes[best])
+        boxes[best] = head
+        scores[best] = score(head)
+        boxes << tail
+        scores << score(tail)
       end
       palette = Array(UInt32).new(boxes.size + first)
       palette << 0_u32 if first == 1

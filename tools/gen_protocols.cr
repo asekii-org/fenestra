@@ -33,10 +33,10 @@ VENDORED = {"kde-blur.xml", "wlr-layer-shell-unstable-v1.xml"}
 # Interfaces left out: obsolete or for other kinds of clients.
 SKIP = {"wl_shell", "wl_shell_surface", "wl_touch", "wl_fixes"}
 
-KEYWORDS = %w(abstract alias annotation as asm begin break case class def do else elsif end ensure enum extend
+KEYWORDS = %w[abstract alias annotation as asm begin break case class def do else elsif end ensure enum extend
   false for fun if in include instance_sizeof lib macro module next nil of offsetof out pointerof private
   protected require rescue return select self sizeof struct super then true type typeof uninitialized
-  union unless until verbatim when while with yield)
+  union unless until verbatim when while with yield]
 
 record Arg, name : String, type : String, interface : String?, nullable : Bool
 record Message, name : String, since : Int32, destructor : Bool, args : Array(Arg)

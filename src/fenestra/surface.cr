@@ -43,7 +43,7 @@ module Fenestra
     @frame_callback : Wayland::WlCallback?
     @blur_effect : Wayland::ExtBackgroundEffectSurfaceV1?
     @kde_blur : Wayland::OrgKdeKwinBlur?
-    @constraint : Wayland::ZwpLockedPointerV1 | Wayland::ZwpConfinedPointerV1 | Nil
+    @constraint : Wayland::ZwpLockedPointerV1 | Wayland::ZwpConfinedPointerV1?
     @buffer_scale = 1
     @configured = false
     @shm_buffers = [] of ShmBuffer

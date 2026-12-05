@@ -32,7 +32,7 @@ until window.should_close?
       p event
     end
   end
-  next unless dirty && !frame_pending
+  next if !dirty || frame_pending
 
   width, height = window.pixel_width, window.pixel_height
   pixels = Bytes.new(width * height * 4) if pixels.size != width * height * 4

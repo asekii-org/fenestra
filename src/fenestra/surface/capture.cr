@@ -10,7 +10,7 @@ module Fenestra
       property record_key : Combo? = Combo.new(Key::F12, Mods::Shift)
       @shots = [] of String
       @recorder : Recorder?
-      @last_source : ShmBuffer | Dmabuf | Nil
+      @last_source : ShmBuffer | Dmabuf?
       @last_frame : {Int32, Int32, Bytes}?
       @final_shot : String?
       @close_after : Float64?
@@ -63,7 +63,7 @@ module Fenestra
 
       # Hands the frame just shown, from *source* (nil for OpenGL), to
       # pending screenshots and the recording; *read* reads its pixels.
-      def shown(source : ShmBuffer | Dmabuf | Nil, width : Int32, height : Int32, &read : -> Bytes?) : Nil
+      def shown(source : ShmBuffer | Dmabuf?, width : Int32, height : Int32, &read : -> Bytes?) : Nil
         @last_source = source
         if @close_at.nil? && (after = @close_after)
           @close_at = now_ms + after
@@ -120,7 +120,7 @@ module Fenestra
             @shots << path
           end
         end
-        @shots.each { |path| STDERR.puts "fenestra: no frame for #{path}" }
+        @shots.each { |shot| STDERR.puts "fenestra: no frame for #{shot}" }
         @shots.clear
         @last_frame = nil
         stop

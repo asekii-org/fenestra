@@ -167,6 +167,7 @@ module Fenestra
         io.to_slice
       end
 
+      # ameba:disable Metrics/CyclomaticComplexity
       private def event(opcode : UInt32, args : Wayland::Args) : Nil
         case opcode
         when Wayland::WlDataDevice::ON_DATA_OFFER

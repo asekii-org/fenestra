@@ -1,0 +1,6 @@
+# Generated from the Wayland protocol XML; request names mirror the protocols.
+Excluded:
+  - src/fenestra/wayland/protocols.cr
+
+Naming/BlockParameterName:
+  MinNameLength: 1

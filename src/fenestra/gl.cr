@@ -41,13 +41,13 @@ module Fenestra
     READ_BUFFER           = 0x0C02_u32
 
     macro function(name, crystal, *types)
-      @@{{crystal.id}} : Proc({{types.splat}})?
+      @@{{ crystal.id }} : Proc({{ types.splat }})?
 
-      def self.{{crystal.id}}
-        @@{{crystal.id}} ||= begin
-          ptr = LibEGL.eglGetProcAddress({{name}})
-          raise Error.new("The driver has no #{{{name}}}") if ptr.null?
-          Proc({{types.splat}}).new(ptr, Pointer(Void).null)
+      def self.{{ crystal.id }}
+        @@{{ crystal.id }} ||= begin
+          ptr = LibEGL.eglGetProcAddress({{ name }})
+          raise Error.new("The driver has no #{{{ name }}}") if ptr.null?
+          Proc({{ types.splat }}).new(ptr, Pointer(Void).null)
         end
       end
     end
@@ -153,6 +153,7 @@ module Fenestra
     end
 
     # Creates a context and window surface on *native*, a `wl_egl_window`.
+    # ameba:disable Metrics/CyclomaticComplexity
     def window(hints : GLHints, native : Void*) : {LibEGL::Context, LibEGL::Surface}
       es = hints.api.open_gles?
       LibEGL.eglBindAPI(es ? LibEGL::OPENGL_ES_API : LibEGL::OPENGL_API)

@@ -55,6 +55,7 @@ module Fenestra
       @proxy.version >= 3 ? @proxy.release : @proxy.destroy
     end
 
+    # ameba:disable Metrics/CyclomaticComplexity
     private def output_event(opcode : UInt32, args : Wayland::Args) : Nil
       case opcode
       when Wayland::WlOutput::ON_GEOMETRY

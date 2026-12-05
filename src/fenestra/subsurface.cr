@@ -86,9 +86,8 @@ module Fenestra
 
     private def check_sibling(sibling : Surface) : Nil
       return if sibling.same?(@parent)
-      unless sibling.is_a?(Subsurface) && sibling.parent.same?(@parent) && !sibling.same?(self)
-        raise ArgumentError.new("A subsurface stacks only against its parent or the parent's other subsurfaces")
-      end
+      sibling_subsurface = sibling.is_a?(Subsurface) && sibling.parent.same?(@parent) && !sibling.same?(self)
+      raise ArgumentError.new("A subsurface stacks only against its parent or the parent's other subsurfaces") unless sibling_subsurface
       raise Error.new("The sibling subsurface is closed") if sibling.closed?
     end
 

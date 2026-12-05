@@ -166,6 +166,7 @@ module Fenestra
     # punctuation key.
     #
     # Raises `ArgumentError` for unknown names.
+    # ameba:disable Metrics/CyclomaticComplexity
     def self.parse(text : String) : Combo
       parts = text.split('+').map(&.strip)
       raise ArgumentError.new("Empty key combination") if parts.empty? || parts.last.empty?
@@ -183,7 +184,7 @@ module Fenestra
       end
       name = parts.last
       key = Key.parse?(name) || (name.size == 1 ? Combo.char_key(name[0]) : nil)
-      raise ArgumentError.new("Unknown key #{name.inspect} in #{text.inspect}") unless key && !key.unknown?
+      raise ArgumentError.new("Unknown key #{name.inspect} in #{text.inspect}") if key.nil? || key.unknown?
       new(key, mods)
     end
 

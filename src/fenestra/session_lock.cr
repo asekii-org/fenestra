@@ -63,7 +63,7 @@ module Fenestra
     # *output* already has one.
     def surface(output : Output) : LockSurface
       raise Error.new("The session lock is over") if @finished || !@locked
-      if @surfaces.any? { |surface| surface.output.same?(output) }
+      if @surfaces.any?(&.output.same?(output))
         raise Error.new("The screen #{output.name} already has a lock surface")
       end
       surface = LockSurface.new(self, @lock, output)

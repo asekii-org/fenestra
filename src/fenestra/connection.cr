@@ -62,6 +62,7 @@ module Fenestra
 
     @fd_watches = FdWatches.new
 
+    # ameba:disable Metrics/CyclomaticComplexity
     private def initialize
       @display = LibWayland.wl_display_connect(nil)
       raise Error.new("Cannot connect to a Wayland compositor (is WAYLAND_DISPLAY set?)") if @display.null?
@@ -189,7 +190,7 @@ module Fenestra
     end
 
     private def capabilities(caps : UInt32) : Nil
-      seat = @seat.not_nil!
+      return unless seat = @seat
       has_pointer = caps & Wayland::WlSeat::Capability::POINTER != 0
       has_keyboard = caps & Wayland::WlSeat::Capability::KEYBOARD != 0
       pointer_input.capabilities(seat, has_pointer, @windows.each_value)
