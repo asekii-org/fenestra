@@ -176,7 +176,9 @@ none), `Action` (the `action` chosen), `Dropped`, `Request` (the target wants
   height, fourcc, planes, modifier)` describes it. `dmabuf?` tells whether
   the compositor takes them (headless software compositors may not).
 - `create_gl_context(GLHints.new(...))`, `make_current`, `swap_buffers`,
-  `swap_interval=`, `Fenestra.gl_proc_address(name)` for OpenGL.
+  `swap_interval=`, `Fenestra.gl_proc_address(name)` for OpenGL. The EGL
+  and GL bindings come from the [gfxutil](https://github.com/asekii-org/gfxutil)
+  shard; `GfxUtil::GL.load` with `gl_proc_address` gives typed GL calls.
 
 Sizes are logical pixels; `pixel_width`, `pixel_height` and `scale` give the
 buffer size to draw at.

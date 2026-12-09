@@ -22,68 +22,20 @@ module Fenestra
   # loading functions while a window's context is current; null when the
   # driver has none.
   def self.gl_proc_address(name : String) : Void*
-    LibEGL.eglGetProcAddress(name)
+    GfxUtil::EGL.proc_address(name)
   end
 
   # :nodoc:
-  # The few GL functions the library itself calls, loaded through EGL.
-  module GL
-    TEXTURE_2D            = 0x0DE1_u32
-    FRAMEBUFFER           = 0x8D40_u32
-    READ_FRAMEBUFFER      = 0x8CA8_u32
-    READ_FRAMEBUFFER_BIND = 0x8CAA_u32
-    TEXTURE_BINDING_2D    = 0x8069_u32
-    COLOR_ATTACHMENT0     = 0x8CE0_u32
-    RGBA                  = 0x1908_u32
-    UNSIGNED_BYTE         = 0x1401_u32
-    PACK_ALIGNMENT        = 0x0D05_u32
-    BACK                  = 0x0405_u32
-    READ_BUFFER           = 0x0C02_u32
+  alias LibEGL = GfxUtil::LibEGL
 
-    macro function(name, crystal, *types)
-      @@{{ crystal.id }} : Proc({{ types.splat }})?
+  # :nodoc:
+  alias GL = GfxUtil::GL
 
-      def self.{{ crystal.id }}
-        @@{{ crystal.id }} ||= begin
-          ptr = LibEGL.eglGetProcAddress({{ name }})
-          raise Error.new("The driver has no #{{{ name }}}") if ptr.null?
-          Proc({{ types.splat }}).new(ptr, Pointer(Void).null)
-        end
-      end
-    end
-
-    function "glGenTextures", gen_textures, Int32, Pointer(UInt32), Nil
-    function "glDeleteTextures", delete_textures, Int32, Pointer(UInt32), Nil
-    function "glBindTexture", bind_texture, UInt32, UInt32, Nil
-    function "glEGLImageTargetTexture2DOES", image_target_texture, UInt32, Pointer(Void), Nil
-    function "glGenFramebuffers", gen_framebuffers, Int32, Pointer(UInt32), Nil
-    function "glDeleteFramebuffers", delete_framebuffers, Int32, Pointer(UInt32), Nil
-    function "glBindFramebuffer", bind_framebuffer, UInt32, UInt32, Nil
-    function "glFramebufferTexture2D", framebuffer_texture, UInt32, UInt32, UInt32, UInt32, Int32, Nil
-    function "glReadPixels", read_pixels, Int32, Int32, Int32, Int32, UInt32, UInt32, Pointer(Void), Nil
-    function "glPixelStorei", pixel_store, UInt32, Int32, Nil
-    function "glGetIntegerv", get_integer, UInt32, Pointer(Int32), Nil
-    function "glReadBuffer", read_buffer, UInt32, Nil
-    function "glFinish", finish, Nil
-
-    # Reads the bound read framebuffer's *width* x *height* pixels as
-    # RGBA rows, top row first, alpha not premultiplied.
-    def self.read(width : Int32, height : Int32) : Bytes
-      bytes = Bytes.new(width * height * 4)
-      pixel_store.call(PACK_ALIGNMENT, 1)
-      read_pixels.call(0, 0, width, height, RGBA, UNSIGNED_BYTE, bytes.to_unsafe.as(Void*))
-      stride = width * 4
-      row = Bytes.new(stride)
-      (height // 2).times do |y|
-        top = bytes[y * stride, stride]
-        bottom = bytes[(height - 1 - y) * stride, stride]
-        row.copy_from(top)
-        top.copy_from(bottom)
-        bottom.copy_from(row)
-      end
-      Pixels.unpremultiply(bytes)
-      bytes
-    end
+  # :nodoc:
+  # Loads the `GfxUtil::GL` functions the library calls, once a context is
+  # current.
+  def self.load_gl : Nil
+    GfxUtil::GL.load { |name| GfxUtil::EGL.proc_address(name) } unless GfxUtil::GL.loaded?
   end
 
   # :nodoc:
@@ -146,7 +98,7 @@ module Fenestra
     @reader = Pointer(Void).null
 
     def initialize(wl_display : Void*)
-      @display = LibEGL.eglGetPlatformDisplay(LibEGL::PLATFORM_WAYLAND_KHR, wl_display, Pointer(LibC::Long).null)
+      @display = LibEGL.eglGetPlatformDisplay(LibEGL::PLATFORM_WAYLAND_KHR, wl_display, Pointer(LibC::SSizeT).null)
       raise Error.new("No EGL display for the Wayland connection") if @display.null?
       major = minor = 0
       raise Error.new("Cannot initialize EGL (error 0x#{LibEGL.eglGetError.to_s(16)})") if LibEGL.eglInitialize(@display, pointerof(major), pointerof(minor)) == 0
@@ -169,16 +121,16 @@ module Fenestra
       if LibEGL.eglChooseConfig(@display, attributes.to_unsafe, pointerof(config), 1, pointerof(count)) == 0 || count == 0
         raise Error.new("No EGL configuration matches #{hints}")
       end
-      context_attributes = [LibEGL::CONTEXT_MAJOR, hints.major, LibEGL::CONTEXT_MINOR, hints.minor]
+      context_attributes = [LibEGL::CONTEXT_MAJOR_VERSION, hints.major, LibEGL::CONTEXT_MINOR_VERSION, hints.minor]
       unless es
-        mask = hints.profile.core? ? LibEGL::CORE_PROFILE_BIT : LibEGL::COMPAT_PROFILE_BIT
-        context_attributes.concat([LibEGL::CONTEXT_PROFILE_MASK, mask])
+        mask = hints.profile.core? ? LibEGL::CONTEXT_OPENGL_CORE_PROFILE_BIT : LibEGL::CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT
+        context_attributes.concat([LibEGL::CONTEXT_OPENGL_PROFILE_MASK, mask])
       end
-      context_attributes.concat([LibEGL::CONTEXT_DEBUG, 1]) if hints.debug
+      context_attributes.concat([LibEGL::CONTEXT_OPENGL_DEBUG, 1]) if hints.debug
       context_attributes << LibEGL::NONE
       context = LibEGL.eglCreateContext(@display, config, Pointer(Void).null, context_attributes.to_unsafe)
       raise Error.new("Cannot create an EGL context for #{hints} (error 0x#{LibEGL.eglGetError.to_s(16)})") if context.null?
-      surface = LibEGL.eglCreatePlatformWindowSurface(@display, config, native, Pointer(LibC::Long).null)
+      surface = LibEGL.eglCreatePlatformWindowSurface(@display, config, native, Pointer(LibC::SSizeT).null)
       if surface.null?
         LibEGL.eglDestroyContext(@display, context)
         raise Error.new("Cannot create an EGL window surface (error 0x#{LibEGL.eglGetError.to_s(16)})")
@@ -193,22 +145,24 @@ module Fenestra
                LibEGL.eglGetCurrentSurface(LibEGL::READ), LibEGL.eglGetCurrentContext}
       begin
         return unless make_reader_current
+        Fenestra.load_gl
+        raise Error.new("The driver has no glEGLImageTargetTexture2DOES") unless GL.loaded?(GL::Command::EGLImageTargetTexture2DOES)
         image = import(buffer)
         return if image.null?
         texture = 0_u32
         framebuffer = 0_u32
-        GL.gen_textures.call(1, pointerof(texture))
-        GL.bind_texture.call(GL::TEXTURE_2D, texture)
-        GL.image_target_texture.call(GL::TEXTURE_2D, image)
-        GL.gen_framebuffers.call(1, pointerof(framebuffer))
-        GL.bind_framebuffer.call(GL::FRAMEBUFFER, framebuffer)
-        GL.framebuffer_texture.call(GL::FRAMEBUFFER, GL::COLOR_ATTACHMENT0, GL::TEXTURE_2D, texture, 0)
-        bytes = GL.read(buffer.width, buffer.height)
-        # Rows of a dma-buf come top first, `GL.read` flipped them.
+        GL.gen_textures(1, pointerof(texture))
+        GL.bind_texture(GL::TEXTURE_2D, texture)
+        GL.egl_image_target_texture2d_oes(GL::TEXTURE_2D, image)
+        GL.gen_framebuffers(1, pointerof(framebuffer))
+        GL.bind_framebuffer(GL::FRAMEBUFFER, framebuffer)
+        GL.framebuffer_texture2d(GL::FRAMEBUFFER, GL::COLOR_ATTACHMENT0, GL::TEXTURE_2D, texture, 0)
+        bytes = GL.read_rgba(buffer.width, buffer.height, framebuffer, unpremultiply: true)
+        # Rows of a dma-buf come top first, `GL.read_rgba` flipped them.
         flip(bytes, buffer.width, buffer.height)
-        GL.bind_framebuffer.call(GL::FRAMEBUFFER, 0_u32)
-        GL.delete_framebuffers.call(1, pointerof(framebuffer))
-        GL.delete_textures.call(1, pointerof(texture))
+        GL.bind_framebuffer(GL::FRAMEBUFFER, 0)
+        GL.delete_framebuffers(1, pointerof(framebuffer))
+        GL.delete_textures(1, pointerof(texture))
         LibEGL.eglDestroyImage(@display, image)
         bytes
       ensure
@@ -232,9 +186,10 @@ module Fenestra
 
     private def import(buffer : Dmabuf) : LibEGL::Image
       attributes = [LibEGL::WIDTH, buffer.width, LibEGL::HEIGHT, buffer.height,
-                    LibEGL::LINUX_DRM_FOURCC, buffer.fourcc.to_i64, LibEGL::IMAGE_PRESERVED, 1] of Int64
+                    LibEGL::LINUX_DRM_FOURCC_EXT, buffer.fourcc.to_i64, LibEGL::IMAGE_PRESERVED_KHR, 1] of Int64
       buffer.planes.each_with_index do |plane, i|
-        fd, offset, pitch, lo, hi = LibEGL::PLANE_ATTRIBUTES[i]
+        fd, offset, pitch = LibEGL::DMA_BUF_PLANES[i]
+        lo, hi = LibEGL::DMA_BUF_MODIFIERS[i]
         attributes.concat([fd.to_i64, plane.fd.to_i64, offset.to_i64, plane.offset.to_i64, pitch.to_i64,
                            plane.stride.to_i64])
         unless buffer.modifier == Dmabuf::INVALID_MODIFIER
@@ -243,8 +198,8 @@ module Fenestra
         end
       end
       attributes << LibEGL::NONE.to_i64
-      LibEGL.eglCreateImage(@display, Pointer(Void).null, LibEGL::LINUX_DMA_BUF, Pointer(Void).null,
-        attributes.to_unsafe.as(LibC::Long*))
+      LibEGL.eglCreateImage(@display, Pointer(Void).null, LibEGL::LINUX_DMA_BUF_EXT, Pointer(Void).null,
+        attributes.to_unsafe.as(LibC::SSizeT*))
     end
 
     private def flip(bytes : Bytes, width : Int32, height : Int32) : Nil

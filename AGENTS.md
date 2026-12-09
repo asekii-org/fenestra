@@ -101,7 +101,9 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   with the pixman renderer) raise `Error`; fall back to `blit`.
 - OpenGL: `create_gl_context(GLHints)`, then `make_current`,
   `swap_buffers`, `swap_interval=`; load functions with
-  `Fenestra.gl_proc_address`.
+  `Fenestra.gl_proc_address`. The EGL and GL bindings come from the
+  `gfxutil` shard (`require "gfxutil/gl"`): `GfxUtil::GL.load { |n|
+  Fenestra.gl_proc_address(String.new(n)) }` gives typed GL calls.
 
 ## Capture (testing)
 

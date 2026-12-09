@@ -1,7 +1,7 @@
 require "wayland"
 require "./fenestra/lib/wayland"
 require "./fenestra/lib/xkb"
-require "./fenestra/lib/egl"
+require "gfxutil/gl"
 require "./fenestra/key"
 require "./fenestra/event"
 require "./fenestra/keyboard"

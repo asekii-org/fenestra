@@ -37,11 +37,11 @@ module Fenestra
 
       # Returns the pixels of the default framebuffer.
       def read(width : Int32, height : Int32) : Bytes
+        Fenestra.load_gl
         binding = 0
-        GL.get_integer.call(0x8CA6_u32, pointerof(binding))
-        GL.bind_framebuffer.call(GL::FRAMEBUFFER, 0_u32)
-        bytes = GL.read(width, height)
-        GL.bind_framebuffer.call(GL::FRAMEBUFFER, binding.to_u32)
+        GL.get_integerv(GL::FRAMEBUFFER_BINDING, pointerof(binding))
+        bytes = GL.read_rgba(width, height, 0_u32, unpremultiply: true)
+        GL.bind_framebuffer(GL::FRAMEBUFFER, binding)
         bytes
       end
 
