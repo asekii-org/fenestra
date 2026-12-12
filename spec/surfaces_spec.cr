@@ -159,6 +159,28 @@ describe LayerSurface do
     end
   end
 
+  it "hides and shows again, sized anew" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    bar = LayerSurface.new(0, 30, anchor: Edges::Top | Edges::Left | Edges::Right, namespace: "drop-down")
+    begin
+      fill(bar)
+      settle(bar)
+      bar.hidden?.should be_false
+      bar.hide
+      bar.hidden?.should be_true
+      fill(bar) # draws nothing while hidden
+      bar.hide
+      bar.show
+      bar.hidden?.should be_false
+      next_event(bar, ResizeEvent).width.should eq 800
+      fill(bar)
+      settle(bar)
+      {bar.width, bar.height}.should eq({800, 30})
+    ensure
+      bar.close
+    end
+  end
+
   it "needs both edges anchored for a zero size" do
     next pending!("sway is not installed") unless SURFACES_NESTED
     expect_raises(ArgumentError) { LayerSurface.new(0, 30, anchor: Edges::Top) }

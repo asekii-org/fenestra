@@ -240,6 +240,13 @@ of windows; -1 ignores other zones), `margin` (`{top, right, bottom,
 left}`), `keyboard` (`None`, `Exclusive`, `OnDemand`), `output` (nil: the
 compositor picks), `namespace`; `resize(w, h)`.
 
+`hide` takes the surface off the screen and `show` puts it back
+(`hidden?`), as a drop-down terminal does: it keeps its settings, draws
+nothing while hidden and gets a `ResizeEvent` when shown, so draw it
+whole then. Compositors drop the keyboard of a hidden surface; sway also
+gives an `OnDemand` one no focus when it shows again while windows are
+open, so a drop-down takes the keyboard `Exclusive` instead.
+
 ### Subsurfaces
 
 ```crystal
@@ -281,6 +288,26 @@ selected, pasted with the middle button; `primary_selection?` is false
 where the compositor has none), `start_drag(text, paths)`, `offer_drag(mimes, actions)`,
 `accept_drag`, `hold_drops=`, `read_drop`, `finish_drop`, `take_drop`. `Combo.parse("ctrl+shift+f12")` and `Combo#matches?(event)`
 match shortcuts.
+
+### Light and dark
+
+`Portal.open` reads the desktop's color scheme from the XDG desktop portal
+(`org.freedesktop.appearance color-scheme`) on the D-Bus session bus; no
+D-Bus library is needed. Watch `fd` in your poll loop and call `receive`
+when it is readable; it returns true when the scheme changed.
+
+```crystal
+if portal = Fenestra::Portal.open
+  portal.color_scheme # => Fenestra::Portal::ColorScheme::Dark (Default, Light; nil until known)
+  # when portal.fd is readable:
+  apply(portal.color_scheme) if portal.receive
+end
+```
+
+`open` waits up to `timeout` (500 ms) for the answer; a later one comes
+through `receive`. It returns nil without a session bus or when the bus
+says no portal runs. `Default` is "no preference", the light mode of most
+desktops.
 
 ### Screenshots and recordings
 

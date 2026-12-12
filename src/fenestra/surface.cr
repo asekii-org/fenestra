@@ -46,6 +46,9 @@ module Fenestra
     @constraint : Wayland::ZwpLockedPointerV1 | Wayland::ZwpConfinedPointerV1?
     @buffer_scale = 1
     @configured = false
+    # Whether a role took the surface off the screen (`LayerSurface#hide`);
+    # frames are dropped then.
+    @unmapped = false
     @shm_buffers = [] of ShmBuffer
     @events = Deque(Event).new
     @callbacks = [] of Event -> Nil
@@ -486,6 +489,7 @@ module Fenestra
     def blit(rgba : Bytes, width : Int32, height : Int32) : Nil
       raise ArgumentError.new("Expected #{width * height * 4} bytes, got #{rgba.size}") if rgba.size != width * height * 4
       raise Error.new("blit on a surface with an OpenGL context") if @gl
+      return if @unmapped
       buffer = @shm_buffers.find { |b| !b.busy? && b.width == width && b.height == height }
       unless buffer
         @shm_buffers.reject! do |b|
@@ -518,6 +522,7 @@ module Fenestra
     # `#dmabuf?`).
     def present(buffer : Dmabuf, &on_release : ->) : Nil
       raise Error.new("present on a surface with an OpenGL context") if @gl
+      return on_release.call if @unmapped
       wl_buffer = buffer.wl_buffer(@connection, &on_release)
       place_buffer
       @surface.attach(wl_buffer, 0, 0)
@@ -551,6 +556,7 @@ module Fenestra
 
     # Shows what was drawn with OpenGL since the last swap.
     def swap_buffers : Nil
+      return if @unmapped
       gl = self.gl
       capture.shown(nil, pixel_width, pixel_height) { gl.read(pixel_width, pixel_height) }
       request_frame

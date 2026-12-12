@@ -46,6 +46,12 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
 - `LayerSurface.new(w, h, layer:, anchor: Edges, exclusive_zone:, margin:,
   keyboard:, output:, namespace:)`; `supported?` first (`Error` otherwise).
   Size 0 needs both opposite edges anchored (`ArgumentError`).
+  `hide` attaches no buffer (unmaps; `blit`, `present` and
+  `swap_buffers` then do nothing, `@unmapped` in `Surface`), `show`
+  commits again and waits for the configure (`ResizeEvent` follows);
+  `hidden?`. sway's `arrange_layers` drops the focus of any non-exclusive
+  layer surface, so an `OnDemand` one shown again under windows stays
+  unfocused.
 - `Subsurface.new(parent, w, h, x:, y:, sync:)`; `position`, `resize`,
   `place_above`/`place_below` (parent or sibling subsurface only).
 - `SessionLock.new` (blocks until locked; `Error` if unsupported or
@@ -53,6 +59,16 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   their size from the compositor (`ResizeEvent`). KWin and GNOME lack it.
 - `Fenestra.outputs : Array(Output)`; `Surface#outputs` the screens a
   surface is on.
+- `Portal.open(timeout = 500.milliseconds, address = $DBUS_SESSION_BUS_ADDRESS)
+  : Portal?` reads `color-scheme` (`color_scheme : ColorScheme?`, nil
+  until the portal answered); call `receive` when `fd` is readable (true
+  when the scheme changed). Pure Crystal D-Bus over the bus socket:
+  `ReadOne`, else `Read` on old portals, plus `SettingChanged`. A bus
+  reporting no portal (`ServiceUnknown`) closes it (`closed?`); unwatch
+  `fd` then. Specs: `spec/portal_spec.cr` (a fake bus in a fiber).
+- `LibSys` (`lib/sys.cr`) holds `poll`, `dup`, `memfd_create`: a C
+  function bound twice with different types fails to compile, so bind
+  them only there.
 - Closing a surface closes its popups and subsurfaces first.
 - `StateEvent` has `maximized?`, `fullscreen?`, `activated?`, `tiled :
   Edges`, `suspended?`, `decorated?`.

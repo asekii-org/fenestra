@@ -84,6 +84,36 @@ module Fenestra
       map
     end
 
+    # Returns true while `#hide` keeps the surface off the screen.
+    def hidden? : Bool
+      @unmapped
+    end
+
+    # Takes the surface off the screen until `#show`, keeping its size,
+    # layer and anchors; `#blit`, `#present` and `#swap_buffers` show nothing meanwhile.
+    # A hidden surface takes no keyboard focus and keeps no exclusive zone.
+    def hide : Nil
+      return if @unmapped || closed?
+      @unmapped = true
+      @surface.attach(nil, 0, 0)
+      commit_state
+    end
+
+    # Puts a surface `#hide` took off the screen back, waiting for the
+    # compositor to configure it again; a `ResizeEvent` follows, after
+    # which the next frame shows.
+    def show : Nil
+      return unless @unmapped && !closed?
+      @unmapped = false
+      @frame_callback.try &.destroy
+      @frame_callback = nil
+      @configured = false
+      @surface.commit
+      until @configured || closed?
+        @connection.roundtrip
+      end
+    end
+
     # Asks for a new size in logical pixels; 0 stretches between anchored
     # edges. A `ResizeEvent` follows when the size changes.
     def resize(width : Int32, height : Int32) : Nil

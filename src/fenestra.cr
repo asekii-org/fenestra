@@ -15,6 +15,7 @@ require "./fenestra/popup"
 require "./fenestra/layer_surface"
 require "./fenestra/subsurface"
 require "./fenestra/session_lock"
+require "./fenestra/portal"
 
 # Desktop windows on Wayland with no toolkit.
 #
