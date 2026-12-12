@@ -45,22 +45,21 @@ module Fenestra
       def clipboard : String?
         return @own_text if @source
         return unless offer = @selection
-        mime = text_mime(offer) || return
-        receive(offer, mime).try { |bytes| String.new(bytes) }
+        mime = Connection.text_mime(offer.mimes) || return
+        @connection.receive { |fd| offer.proxy.receive(mime, fd) }.try { |bytes| String.new(bytes) }
       end
 
       # Offers *text* as the clipboard's content.
       def set_clipboard(text : String, serial : UInt32) : Nil
         @source.try &.destroy
         source = @manager.create_data_source
-        {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"}.each { |m| source.offer(m) }
+        TEXT_OFFERS.each { |m| source.offer(m) }
         source.on_event do |opcode, args|
           case opcode
           when Wayland::WlDataSource::ON_SEND
             fd = args[1].h
             if own = @own_text
-              LibC.fcntl(fd, LibSys::F_SETFL, LibC.fcntl(fd, LibSys::F_GETFL, 0) | LibSys::O_NONBLOCK)
-              @connection.queue_write(fd, own.to_slice)
+              @connection.send_text(fd, own)
             else
               LibC.close(fd)
             end
@@ -88,7 +87,7 @@ module Fenestra
           payload["text/uri-list"] = paths.join { |path| Connection.file_uri(path) + "\r\n" }.to_slice
         end
         plain = (text || paths.join('\n')).to_slice
-        {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"}.each { |m| payload[m] = plain }
+        TEXT_OFFERS.each { |m| payload[m] = plain }
         begin_drag(window, payload.keys, DragAction::Copy, serial) do |event|
           if request = event.request
             payload[request.mime]?.try { |bytes| request.reply(bytes) } || request.fail
@@ -133,38 +132,6 @@ module Fenestra
         @device.start_drag(source, window.surface, nil, serial)
         @connection.flush
         true
-      end
-
-      private def text_mime(offer : Offer) : String?
-        {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"}.find { |m| offer.mimes.includes?(m) }
-      end
-
-      # Reads what *offer* holds as *mime*; nil when it sends nothing
-      # within two seconds.
-      private def receive(offer : Offer, mime : String) : Bytes?
-        fds = uninitialized Int32[2]
-        return if LibC.pipe2(fds, LibSys::O_CLOEXEC) != 0
-        offer.proxy.receive(mime, fds[1])
-        LibC.close(fds[1])
-        @connection.flush
-        io = IO::Memory.new
-        buffer = uninitialized UInt8[65536]
-        deadline = Fenestra.now_ms + 2000.0
-        begin
-          loop do
-            left = (deadline - Fenestra.now_ms).to_i
-            return if left <= 0
-            poll = LibSys::PollFd.new(fd: fds[0], events: LibSys::POLLIN)
-            next if LibSys.poll(pointerof(poll), 1, left) <= 0
-            n = LibC.read(fds[0], buffer.to_unsafe.as(Void*), buffer.size)
-            break if n == 0
-            return if n < 0 && Errno.value != Errno::EINTR
-            io.write(buffer.to_slice[0, n]) if n > 0
-          end
-        ensure
-          LibC.close(fds[0])
-        end
-        io.to_slice
       end
 
       # ameba:disable Metrics/CyclomaticComplexity
@@ -232,7 +199,7 @@ module Fenestra
       end
 
       private def drop_mime(offer : Offer) : String?
-        offer.mimes.includes?("text/uri-list") ? "text/uri-list" : text_mime(offer)
+        offer.mimes.includes?("text/uri-list") ? "text/uri-list" : Connection.text_mime(offer.mimes)
       end
 
       private def drag_event(phase : DragPhase, drag : Offer) : DragEvent

@@ -79,6 +79,11 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   the keymap maps them apart from Super/Alt (most keymaps do not).
 - `KeyEvent#text` is nil for releases and control keys; insert text from
   `TextEvent`, which also carries input method commits.
+- Primary selection (`zwp_primary_selection_v1`): `primary_selection=`
+  offers text (call it on a selection made with the pointer: it takes the
+  latest input serial), `primary_selection` reads it (blocks up to 2 s,
+  like `clipboard`); both do nothing / return nil when
+  `primary_selection?` is false. It is separate from the clipboard.
 - Drag and drop: `DragEvent` (`phase`, `mimes`, `actions : DragAction`)
   and `DropEvent` (`paths`, `text`, `mimes`, `held?`). Default: the window
   accepts files or text and reads the drop itself. `accept_drag(mime,

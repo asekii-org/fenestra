@@ -276,7 +276,9 @@ compositor took the request: false where neither protocol is offered.
 `cursor=` (`Cursor` shapes), `cursor_image(rgba, w, h, hot_x, hot_y)`,
 `cursor_visible=`, `pointer_lock=`, `pointer_confine=`, `relative_motion=`,
 `text_input=` (input method on), `text_cursor(x, y, w, h)`, `clipboard`,
-`clipboard=`, `start_drag(text, paths)`, `offer_drag(mimes, actions)`,
+`clipboard=`, `primary_selection` / `primary_selection=` (the text last
+selected, pasted with the middle button; `primary_selection?` is false
+where the compositor has none), `start_drag(text, paths)`, `offer_drag(mimes, actions)`,
 `accept_drag`, `hold_drops=`, `read_drop`, `finish_drop`, `take_drop`. `Combo.parse("ctrl+shift+f12")` and `Combo#matches?(event)`
 match shortcuts.
 

@@ -52,6 +52,13 @@ module Fenestra
     @cursor_shapes : Wayland::WpCursorShapeManagerV1?
     @data_manager : Wayland::WlDataDeviceManager?
     @data_device : DataDevice?
+    @primary_manager : Wayland::ZwpPrimarySelectionDeviceManagerV1?
+    @primary : PrimarySelection?
+
+    # The types text is offered as, to clients that read any of them.
+    private TEXT_OFFERS = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"}
+    # The text types read from offers, in order of preference.
+    private TEXT_READS = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"}
     @text_manager : Wayland::ZwpTextInputManagerV3?
     @text_input : TextInput?
     @background_effects : Wayland::ExtBackgroundEffectManagerV1?
@@ -121,6 +128,8 @@ module Fenestra
           @cursor_shapes = bind(name, Wayland::WpCursorShapeManagerV1, version)
         when Wayland::WlDataDeviceManager::NAME
           @data_manager = bind(name, Wayland::WlDataDeviceManager, version)
+        when Wayland::ZwpPrimarySelectionDeviceManagerV1::NAME
+          @primary_manager = bind(name, Wayland::ZwpPrimarySelectionDeviceManagerV1, version)
         when Wayland::ZwpTextInputManagerV3::NAME
           @text_manager = bind(name, Wayland::ZwpTextInputManagerV3, version)
         when Wayland::ExtBackgroundEffectManagerV1::NAME
@@ -183,6 +192,9 @@ module Fenestra
       end
       if manager = @data_manager
         @data_device = DataDevice.new(self, manager, seat)
+      end
+      if manager = @primary_manager
+        @primary = PrimarySelection.new(self, manager, seat)
       end
       if manager = @text_manager
         @text_input = TextInput.new(self, manager.get_text_input(seat))
@@ -307,6 +319,65 @@ module Fenestra
     # Offers *text* as the clipboard's content.
     def clipboard=(text : String) : Nil
       @data_device.try &.set_clipboard(text, @serial)
+    end
+
+    # Whether the compositor has a primary selection.
+    def primary_selection? : Bool
+      !@primary.nil?
+    end
+
+    # Returns the primary selection's text, nil when it holds none or the
+    # compositor has no primary selection.
+    def primary_selection : String?
+      roundtrip
+      @primary.try &.text
+    end
+
+    # Offers *text* as the primary selection; does nothing when the
+    # compositor has none.
+    def primary_selection=(text : String) : Nil
+      @primary.try &.text = text
+    end
+
+    # Returns the first of *mimes* that is text, by preference.
+    protected def self.text_mime(mimes : Array(String)) : String?
+      TEXT_READS.find { |m| mimes.includes?(m) }
+    end
+
+    # Writes *text* to *fd*, a pipe a reader holds, without blocking;
+    # closes it after.
+    protected def send_text(fd : Int32, text : String) : Nil
+      LibC.fcntl(fd, LibSys::F_SETFL, LibC.fcntl(fd, LibSys::F_GETFL, 0) | LibSys::O_NONBLOCK)
+      queue_write(fd, text.to_slice)
+    end
+
+    # Reads what a source writes into the pipe *request* is given (the
+    # write end, closed after); nil when it sends nothing within two
+    # seconds.
+    protected def receive(& : Int32 ->) : Bytes?
+      fds = uninitialized Int32[2]
+      return if LibC.pipe2(fds, LibSys::O_CLOEXEC) != 0
+      yield fds[1]
+      LibC.close(fds[1])
+      flush
+      io = IO::Memory.new
+      buffer = uninitialized UInt8[65536]
+      deadline = Fenestra.now_ms + 2000.0
+      begin
+        loop do
+          left = (deadline - Fenestra.now_ms).to_i
+          return if left <= 0
+          poll = LibSys::PollFd.new(fd: fds[0], events: LibSys::POLLIN)
+          next if LibSys.poll(pointerof(poll), 1, left) <= 0
+          n = LibC.read(fds[0], buffer.to_unsafe.as(Void*), buffer.size)
+          break if n == 0
+          return if n < 0 && Errno.value != Errno::EINTR
+          io.write(buffer.to_slice[0, n]) if n > 0
+        end
+      ensure
+        LibC.close(fds[0])
+      end
+      io.to_slice
     end
 
     # Starts dragging *text* and the files *paths* out of *window*, which

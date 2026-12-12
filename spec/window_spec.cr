@@ -187,4 +187,18 @@ describe Window do
       window.clipboard.should eq "from elsewhere"
     end
   end
+
+  it "shares the primary selection with other programs, apart from the clipboard" do
+    with_window do |window, session|
+      window.primary_selection?.should be_true
+      window.clipboard = "clipboard"
+      window.primary_selection = "selected"
+      window.primary_selection.should eq "selected"
+      window.clipboard.should eq "clipboard"
+      session.primary_selection.text { window.wait_events(10.milliseconds) }.should eq "selected"
+      session.primary_selection.text = "selected elsewhere"
+      window.primary_selection.should eq "selected elsewhere"
+      window.clipboard.should eq "clipboard"
+    end
+  end
 end

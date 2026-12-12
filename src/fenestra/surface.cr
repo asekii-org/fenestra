@@ -727,5 +727,25 @@ module Fenestra
       @connection.clipboard = text
       text
     end
+
+    # Returns the primary selection's text (what was last selected,
+    # pasted with the middle button), nil when it holds none or the
+    # compositor has no primary selection; waits up to two seconds for the
+    # program that holds it.
+    def primary_selection : String?
+      @connection.primary_selection
+    end
+
+    # Makes *text* the primary selection; does nothing when the compositor
+    # has none (see `#primary_selection?`).
+    def primary_selection=(text : String) : String
+      @connection.primary_selection = text
+      text
+    end
+
+    # Whether the compositor has a primary selection.
+    def primary_selection? : Bool
+      @connection.primary_selection?
+    end
   end
 end
