@@ -163,6 +163,25 @@ module Fenestra
       end
     end
 
+    # Asks the compositor to mark the surface as wanting the user's
+    # attention, such as by an urgent hint in the task bar, without taking
+    # the focus.
+    def request_attention : Nil
+      activation = @connection.activation || return
+      # without the serial of an input, the token cannot take the focus
+      token = activation.get_activation_token
+      token.set_surface(@surface)
+      token.on_event do |opcode, args|
+        if opcode == Wayland::XdgActivationTokenV1::ON_DONE
+          token.destroy
+          name = Wayland.string(args, 0)
+          @connection.activation.try &.activate(name, @surface) if name && !@closed
+        end
+      end
+      token.commit
+      @connection.flush
+    end
+
     # Asks the compositor for an XDG activation token tied to the surface and
     # its latest input, and calls *block* with it, or with nil when the
     # compositor has no activation support. Another program may use the
@@ -663,6 +682,7 @@ module Fenestra
 
     # Tells the input method where the text cursor is, in logical pixels.
     def text_cursor(x : Int32, y : Int32, width : Int32, height : Int32) : Nil
+      return if @text_cursor == {x, y, width, height}
       @text_cursor = {x, y, width, height}
       @connection.update_text_input(self) if @text_input
       @connection.flush

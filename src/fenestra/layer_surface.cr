@@ -74,13 +74,10 @@ module Fenestra
       if height == 0 && !(@anchor.top? && @anchor.bottom?)
         raise ArgumentError.new("A height of 0 needs the surface anchored top and bottom")
       end
+      @asked = {width, height}
       @role = shell.get_layer_surface(@surface, @output.try &.proxy, @layer.value, namespace)
       @role.on_event { |opcode, args| role_event(opcode, args) }
-      @role.set_size(width.to_u32, height.to_u32)
-      @role.set_anchor(@anchor.value)
-      @role.set_exclusive_zone(@exclusive_zone)
-      @role.set_margin(*@margin)
-      @role.set_keyboard_interactivity(@keyboard.value)
+      send_state
       map
     end
 
@@ -108,6 +105,10 @@ module Fenestra
       @frame_callback.try &.destroy
       @frame_callback = nil
       @configured = false
+      # Unmapping returns the role to its state right after
+      # get_layer_surface; KWin forgets what was set and sends no
+      # configure until it is set again.
+      send_state
       @surface.commit
       until @configured || closed?
         @connection.roundtrip
@@ -119,6 +120,7 @@ module Fenestra
     def resize(width : Int32, height : Int32) : Nil
       raise ArgumentError.new("Layer surface size must not be negative, got #{width}x#{height}") if width < 0 || height < 0
       @role.set_size(width.to_u32, height.to_u32)
+      @asked = {width, height}
       commit_state
     end
 
@@ -158,6 +160,15 @@ module Fenestra
       @role.set_keyboard_interactivity(keyboard.value)
       commit_state
       @keyboard = keyboard
+    end
+
+    private def send_state : Nil
+      @role.set_layer(@layer.value) if @role.version >= 2
+      @role.set_size(@asked[0].to_u32, @asked[1].to_u32)
+      @role.set_anchor(@anchor.value)
+      @role.set_exclusive_zone(@exclusive_zone)
+      @role.set_margin(*@margin)
+      @role.set_keyboard_interactivity(@keyboard.value)
     end
 
     private def commit_state : Nil

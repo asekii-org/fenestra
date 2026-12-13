@@ -186,7 +186,7 @@ buffer size to draw at.
 ### Window
 
 `title=`, `min_size`, `max_size`, `resizable=`, `fullscreen=`, `maximized=`,
-`minimize`, `activate`, `request_activation_token { |token| }` (XDG activation token
+`minimize`, `activate`, `request_attention` (urgent, without the focus), `request_activation_token { |token| }` (XDG activation token
 for another program, nil when unsupported), `close_requested`, `close`.
 
 - Decorations: `Window.new(..., decorated: false)` or `decorated=` asks the
@@ -243,7 +243,8 @@ compositor picks), `namespace`; `resize(w, h)`.
 `hide` takes the surface off the screen and `show` puts it back
 (`hidden?`), as a drop-down terminal does: it keeps its settings, draws
 nothing while hidden and gets a `ResizeEvent` when shown, so draw it
-whole then. Compositors drop the keyboard of a hidden surface; sway also
+whole then. `show` sends the surface's settings again, as KWin forgets
+them while it is hidden. Compositors drop the keyboard of a hidden surface; sway also
 gives an `OnDemand` one no focus when it shows again while windows are
 open, so a drop-down takes the keyboard `Exclusive` instead.
 
