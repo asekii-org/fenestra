@@ -31,6 +31,16 @@ describe Window do
     end
   end
 
+  it "changes its app id" do
+    with_window do |window, session|
+      window.app_id.should be_nil
+      window.app_id = "org.example.spec"
+      settle(window, 200)
+      window.app_id.should eq "org.example.spec"
+      session.windows.map(&.app_id).should contain "org.example.spec"
+    end
+  end
+
   it "reports keys, text and key state" do
     with_window do |window, input|
       input.keyboard.tap(:a)

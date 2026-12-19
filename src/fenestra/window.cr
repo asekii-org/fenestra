@@ -42,6 +42,8 @@ module Fenestra
     end
 
     getter title : String
+    # Returns the app id the desktop knows the window by, nil when it has none.
+    getter app_id : String?
     getter? resizable : Bool
     # The edges the window is tiled against (see `StateEvent#tiled`).
     getter tiled = Edges::None
@@ -115,7 +117,7 @@ module Fenestra
     # makes the window a dialog or child window of another, shown above it.
     # Raises `Error` when no Wayland compositor is reachable.
     def initialize(@title : String, width : Int32, height : Int32, *, @resizable : Bool = true,
-                   decorated : Bool = true, app_id : String? = nil, parent : Window? = nil, modal : Bool = false)
+                   decorated : Bool = true, @app_id : String? = nil, parent : Window? = nil, modal : Bool = false)
       raise ArgumentError.new("Window size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height)
       @xdg = @connection.wm_base.get_xdg_surface(@surface)
@@ -123,7 +125,7 @@ module Fenestra
       @toplevel = @xdg.get_toplevel
       @toplevel.on_event { |opcode, args| toplevel_event(opcode, args) }
       @toplevel.set_title(@title)
-      @toplevel.set_app_id(app_id) if app_id
+      @app_id.try { |id| @toplevel.set_app_id(id) }
       if manager = @connection.decorations
         decoration = manager.get_toplevel_decoration(@toplevel)
         decoration.on_event do |opcode, args|
@@ -148,6 +150,12 @@ module Fenestra
     def title=(title : String) : String
       @toplevel.set_title(title)
       @title = title
+    end
+
+    # Sets the app id, which the desktop matches to a `.desktop` file.
+    def app_id=(app_id : String) : String
+      @toplevel.set_app_id(app_id)
+      @app_id = app_id
     end
 
     # Sets the smallest size, in logical pixels, a user can resize the
