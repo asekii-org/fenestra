@@ -279,6 +279,9 @@ translucent pixels (`ext-background-effect-v1`, or KDE's blur protocol on
 KWin); the compositor sets the strength. `blur?` returns whether the
 compositor took the request: false where neither protocol is offered.
 
+`resize(width, height)` makes the window another size, where the compositor does
+not set it.
+
 ### Input
 
 `cursor=` (`Cursor` shapes), `cursor_image(rgba, w, h, hot_x, hot_y)`,
@@ -286,7 +289,9 @@ compositor took the request: false where neither protocol is offered.
 `text_input=` (input method on), `text_cursor(x, y, w, h)`, `clipboard`,
 `clipboard=`, `primary_selection` / `primary_selection=` (the text last
 selected, pasted with the middle button; `primary_selection?` is false
-where the compositor has none), `start_drag(text, paths)`, `offer_drag(mimes, actions)`,
+where the compositor has none), data of any type with `set_clipboard({mime => bytes})`,
+`clipboard_mimes` and `clipboard(mime)` (and `set_primary_selection`,
+`primary_selection_mimes`, `primary_selection(mime)`), `start_drag(text, paths)`, `offer_drag(mimes, actions)`,
 `accept_drag`, `hold_drops=`, `read_drop`, `finish_drop`, `take_drop`. `Combo.parse("ctrl+shift+f12")` and `Combo#matches?(event)`
 match shortcuts.
 

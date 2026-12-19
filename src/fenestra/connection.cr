@@ -318,7 +318,24 @@ module Fenestra
 
     # Offers *text* as the clipboard's content.
     def clipboard=(text : String) : Nil
-      @data_device.try &.set_clipboard(text, @serial)
+      set_clipboard(Connection.text_data(text))
+    end
+
+    # Returns the types the clipboard holds.
+    def clipboard_mimes : Array(String)
+      roundtrip
+      @data_device.try(&.clipboard_mimes) || [] of String
+    end
+
+    # Returns the clipboard's data as *mime*, nil when it has none.
+    def clipboard(mime : String) : Bytes?
+      roundtrip
+      @data_device.try &.clipboard(mime)
+    end
+
+    # Offers *data*, by MIME type, as the clipboard's content.
+    def set_clipboard(data : Hash(String, Bytes)) : Nil
+      @data_device.try &.set_clipboard(data, @serial)
     end
 
     # Whether the compositor has a primary selection.
@@ -336,7 +353,30 @@ module Fenestra
     # Offers *text* as the primary selection; does nothing when the
     # compositor has none.
     def primary_selection=(text : String) : Nil
-      @primary.try &.text = text
+      set_primary_selection(Connection.text_data(text))
+    end
+
+    # Returns the types the primary selection holds.
+    def primary_selection_mimes : Array(String)
+      roundtrip
+      @primary.try(&.mimes) || [] of String
+    end
+
+    # Returns the primary selection's data as *mime*, nil when it has none.
+    def primary_selection(mime : String) : Bytes?
+      roundtrip
+      @primary.try &.read(mime)
+    end
+
+    # Offers *data*, by MIME type, as the primary selection; does nothing
+    # when the compositor has none.
+    def set_primary_selection(data : Hash(String, Bytes)) : Nil
+      @primary.try &.offer(data)
+    end
+
+    # Returns *text* under the types text is offered as.
+    protected def self.text_data(text : String) : Hash(String, Bytes)
+      TEXT_OFFERS.to_h { |mime| {mime, text.to_slice} }
     end
 
     # Returns the first of *mimes* that is text, by preference.
@@ -344,11 +384,11 @@ module Fenestra
       TEXT_READS.find { |m| mimes.includes?(m) }
     end
 
-    # Writes *text* to *fd*, a pipe a reader holds, without blocking;
+    # Writes *data* to *fd*, a pipe a reader holds, without blocking;
     # closes it after.
-    protected def send_text(fd : Int32, text : String) : Nil
+    protected def send(fd : Int32, data : Bytes) : Nil
       LibC.fcntl(fd, LibSys::F_SETFL, LibC.fcntl(fd, LibSys::F_GETFL, 0) | LibSys::O_NONBLOCK)
-      queue_write(fd, text.to_slice)
+      queue_write(fd, data)
     end
 
     # Reads what a source writes into the pipe *request* is given (the

@@ -30,7 +30,8 @@ module Fenestra
       # Offers being read, by the read end of their pipe.
       @reads = {} of Int32 => Offer
       @read_buffer = Bytes.new(65536)
-      @own_text : String?
+      # What the program itself put on the clipboard, by MIME type.
+      @own : Hash(String, Bytes)?
 
       def initialize(@connection : Connection, @manager : Wayland::WlDataDeviceManager, seat : Wayland::WlSeat)
         @device = @manager.get_data_device(seat)
@@ -43,23 +44,35 @@ module Fenestra
 
       # Returns the clipboard's text, nil when it holds none.
       def clipboard : String?
-        return @own_text if @source
-        return unless offer = @selection
-        mime = Connection.text_mime(offer.mimes) || return
-        @connection.receive { |fd| offer.proxy.receive(mime, fd) }.try { |bytes| String.new(bytes) }
+        mime = Connection.text_mime(clipboard_mimes) || return
+        clipboard(mime).try { |bytes| String.new(bytes) }
       end
 
-      # Offers *text* as the clipboard's content.
-      def set_clipboard(text : String, serial : UInt32) : Nil
+      # Returns the types the clipboard holds.
+      def clipboard_mimes : Array(String)
+        @own.try(&.keys) || @selection.try(&.mimes.dup) || [] of String
+      end
+
+      # Returns the clipboard's data as *mime*, nil when it has none.
+      def clipboard(mime : String) : Bytes?
+        if own = @own
+          return own[mime]?
+        end
+        return unless (offer = @selection) && offer.mimes.includes?(mime)
+        @connection.receive { |fd| offer.proxy.receive(mime, fd) }
+      end
+
+      # Offers *data*, by MIME type, as the clipboard's content.
+      def set_clipboard(data : Hash(String, Bytes), serial : UInt32) : Nil
         @source.try &.destroy
         source = @manager.create_data_source
-        TEXT_OFFERS.each { |m| source.offer(m) }
+        data.each_key { |m| source.offer(m) }
         source.on_event do |opcode, args|
           case opcode
           when Wayland::WlDataSource::ON_SEND
             fd = args[1].h
-            if own = @own_text
-              @connection.send_text(fd, own)
+            if bytes = data[Wayland.string(args, 0) || ""]?
+              @connection.send(fd, bytes)
             else
               LibC.close(fd)
             end
@@ -67,12 +80,12 @@ module Fenestra
             source.destroy
             if @source.same?(source)
               @source = nil
-              @own_text = nil
+              @own = nil
             end
           end
         end
         @source = source
-        @own_text = text
+        @own = data
         @device.set_selection(source, serial)
         @connection.flush
       end

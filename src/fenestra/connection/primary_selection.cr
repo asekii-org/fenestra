@@ -1,9 +1,9 @@
 module Fenestra
   class Connection
-    # The seat's primary selection: the text last selected, pasted with the
+    # The seat's primary selection: what was last selected, pasted with the
     # middle button.
     private class PrimarySelection
-      # Text another client offers as the primary selection.
+      # Data another client offers as the primary selection.
       private class Offer
         getter proxy : Wayland::ZwpPrimarySelectionOfferV1
         getter mimes = [] of String
@@ -16,7 +16,8 @@ module Fenestra
       @offers = {} of UInt64 => Offer
       @selection : Offer?
       @source : Wayland::ZwpPrimarySelectionSourceV1?
-      @own_text : String?
+      # What the program itself selected, by MIME type.
+      @own : Hash(String, Bytes)?
 
       def initialize(@connection : Connection, @manager : Wayland::ZwpPrimarySelectionDeviceManagerV1, seat : Wayland::WlSeat)
         @device = @manager.get_device(seat)
@@ -25,23 +26,35 @@ module Fenestra
 
       # Returns the primary selection's text, nil when it holds none.
       def text : String?
-        return @own_text if @source
-        return unless offer = @selection
-        mime = Connection.text_mime(offer.mimes) || return
-        @connection.receive { |fd| offer.proxy.receive(mime, fd) }.try { |bytes| String.new(bytes) }
+        mime = Connection.text_mime(mimes) || return
+        read(mime).try { |bytes| String.new(bytes) }
       end
 
-      # Offers *text* as the primary selection.
-      def text=(text : String) : Nil
+      # Returns the types the primary selection holds.
+      def mimes : Array(String)
+        @own.try(&.keys) || @selection.try(&.mimes.dup) || [] of String
+      end
+
+      # Returns the primary selection's data as *mime*, nil when it has none.
+      def read(mime : String) : Bytes?
+        if own = @own
+          return own[mime]?
+        end
+        return unless (offer = @selection) && offer.mimes.includes?(mime)
+        @connection.receive { |fd| offer.proxy.receive(mime, fd) }
+      end
+
+      # Offers *data*, by MIME type, as the primary selection.
+      def offer(data : Hash(String, Bytes)) : Nil
         @source.try &.destroy
         source = @manager.create_source
-        TEXT_OFFERS.each { |m| source.offer(m) }
+        data.each_key { |m| source.offer(m) }
         source.on_event do |opcode, args|
           case opcode
           when Wayland::ZwpPrimarySelectionSourceV1::ON_SEND
             fd = args[1].h
-            if own = @own_text
-              @connection.send_text(fd, own)
+            if bytes = data[Wayland.string(args, 0) || ""]?
+              @connection.send(fd, bytes)
             else
               LibC.close(fd)
             end
@@ -49,12 +62,12 @@ module Fenestra
             source.destroy
             if @source.same?(source)
               @source = nil
-              @own_text = nil
+              @own = nil
             end
           end
         end
         @source = source
-        @own_text = text
+        @own = data
         @device.set_selection(source, @connection.serial)
         @connection.flush
       end

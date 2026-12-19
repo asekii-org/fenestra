@@ -188,6 +188,40 @@ describe Window do
     end
   end
 
+  it "shares data of any type, under several types" do
+    with_window do |window, session|
+      png = Bytes[0x89, 0x50, 0, 255]
+      window.set_clipboard({"image/png" => png, "text/plain" => "a picture".to_slice})
+      window.clipboard_mimes.should eq ["image/png", "text/plain"]
+      window.clipboard("image/png").should eq png
+      window.clipboard("text/html").should be_nil
+      window.clipboard.should eq "a picture"
+      session.clipboard.read("image/png") { window.wait_events(10.milliseconds) }.should eq png
+      session.clipboard.set({"text/html" => "<b>x</b>".to_slice})
+      window.clipboard_mimes.should eq ["text/html"]
+      window.clipboard("text/html").should eq "<b>x</b>".to_slice
+      window.clipboard.should be_nil
+      window.set_primary_selection({"text/html" => "<i>".to_slice})
+      window.primary_selection("text/html").should eq "<i>".to_slice
+      session.primary_selection.read("text/html") { window.wait_events(10.milliseconds) }.should eq "<i>".to_slice
+    end
+  end
+
+  it "resizes itself while nothing else sets its size" do
+    with_window do |window, session|
+      window.resize(300, 200).should be_false # sway tiles it
+      session.command("floating enable")
+      settle(window)
+      window.resize(300, 200).should be_true
+      event = next_event(window, Fenestra::ResizeEvent)
+      {event.width, event.height}.should eq({300, 200})
+      window.blit(Bytes.new(window.pixel_width * window.pixel_height * 4, 255_u8), window.pixel_width, window.pixel_height)
+      settle(window)
+      {window.width, window.height}.should eq({300, 200})
+      session.windows.map { |w| {w.width, w.height} }.should contain({300, 200})
+    end
+  end
+
   it "shares the primary selection with other programs, apart from the clipboard" do
     with_window do |window, session|
       window.primary_selection?.should be_true
