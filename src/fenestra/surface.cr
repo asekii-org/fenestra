@@ -754,6 +754,27 @@ module Fenestra
       text
     end
 
+    # Returns the MIME types the clipboard holds.
+    def clipboard_mimes : Array(String)
+      @connection.clipboard_mimes
+    end
+
+    # Returns the clipboard's data as *mime*, nil when it has none; waits up
+    # to two seconds for the program that holds it.
+    def clipboard(mime : String) : Bytes?
+      @connection.clipboard(mime)
+    end
+
+    # Puts *data* on the clipboard: the same content under each of its MIME
+    # types, of which the program that pastes picks one.
+    #
+    # ```
+    # window.set_clipboard({"image/png" => png, "text/plain" => "a chart".to_slice})
+    # ```
+    def set_clipboard(data : Hash(String, Bytes)) : Nil
+      @connection.set_clipboard(data)
+    end
+
     # Returns the primary selection's text (what was last selected,
     # pasted with the middle button), nil when it holds none or the
     # compositor has no primary selection; waits up to two seconds for the
@@ -767,6 +788,22 @@ module Fenestra
     def primary_selection=(text : String) : String
       @connection.primary_selection = text
       text
+    end
+
+    # Returns the MIME types the primary selection holds.
+    def primary_selection_mimes : Array(String)
+      @connection.primary_selection_mimes
+    end
+
+    # Returns the primary selection's data as *mime* (see
+    # `#clipboard(mime)`).
+    def primary_selection(mime : String) : Bytes?
+      @connection.primary_selection(mime)
+    end
+
+    # Makes *data* the primary selection (see `#set_clipboard`).
+    def set_primary_selection(data : Hash(String, Bytes)) : Nil
+      @connection.set_primary_selection(data)
     end
 
     # Whether the compositor has a primary selection.

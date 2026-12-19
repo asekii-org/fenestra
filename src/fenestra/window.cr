@@ -166,6 +166,24 @@ module Fenestra
       @surface.commit
     end
 
+    # Makes the window *width* x *height* logical pixels, within
+    # `#min_size` and `#max_size`; returns false where the compositor sets
+    # the size: maximized, fullscreen and tiled. A `ResizeEvent` follows when
+    # the size changes; the window shows it with the next frame drawn.
+    def resize(width : Int32, height : Int32) : Bool
+      raise ArgumentError.new("Window size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
+      return false if maximized? || fullscreen? || !@tiled.none?
+      width = Math.max(width, @min_size[0])
+      height = Math.max(height, @min_size[1])
+      width = Math.min(width, @max_size[0]) if @max_size[0] > 0
+      height = Math.min(height, @max_size[1]) if @max_size[1] > 0
+      if configure_size(width, height)
+        apply_size_limits
+        resized_now
+      end
+      true
+    end
+
     # Sets whether the user can resize the window.
     def resizable=(resizable : Bool) : Bool
       @resizable = resizable
