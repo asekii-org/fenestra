@@ -65,7 +65,7 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   when the scheme changed). Pure Crystal D-Bus over the bus socket:
   `ReadOne`, else `Read` on old portals, plus `SettingChanged`. A bus
   reporting no portal (`ServiceUnknown`) closes it (`closed?`); unwatch
-  `fd` then. Specs: `spec/portal_spec.cr` (a fake bus in a fiber).
+  `fd` then. Specs: `spec/platform/portal_spec.cr` (a fake bus in a fiber).
 - `LibSys` (`lib/sys.cr`) holds `poll`, `dup`, `memfd_create`: a C
   function bound twice with different types fails to compile, so bind
   them only there.
