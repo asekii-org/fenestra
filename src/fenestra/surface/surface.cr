@@ -1,5 +1,7 @@
+require "../capture/capture"
 require "./capture"
-require "./surface/*"
+require "./gl_context"
+require "./input_state"
 
 module Fenestra
   # A surface on screen: pixels or OpenGL to show, and the keyboard, mouse

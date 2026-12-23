@@ -1,6 +1,6 @@
 require "socket"
 require "uri"
-require "./lib/sys"
+require "../lib/sys"
 
 module Fenestra
   # The desktop's color scheme from the XDG desktop portal

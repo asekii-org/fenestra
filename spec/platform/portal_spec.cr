@@ -1,6 +1,6 @@
 require "spec"
 require "socket"
-require "../src/fenestra/portal"
+require "../../src/fenestra/platform/portal"
 
 # A session bus with a settings portal on one connection, in a fiber.
 private class FakeBus

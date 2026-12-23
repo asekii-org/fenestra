@@ -1,5 +1,13 @@
 require "uri"
-require "./connection/*"
+require "./cursor_theme"
+require "./data_device"
+require "./event_clock"
+require "./fd_watches"
+require "./keyboard_input"
+require "./pointer_input"
+require "./primary_selection"
+require "./scroll_frame"
+require "./text_input"
 
 module Fenestra
   # :nodoc:

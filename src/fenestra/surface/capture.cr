@@ -1,5 +1,5 @@
-require "../png"
-require "../recorder"
+require "../capture/png"
+require "../capture/recorder"
 
 module Fenestra
   abstract class Surface
