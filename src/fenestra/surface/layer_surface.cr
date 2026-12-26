@@ -91,6 +91,7 @@ module Fenestra
       return if @unmapped || closed?
       @unmapped = true
       @drawn = false
+      @shown_size = nil
       native.hide
       @connection.flush
     end

@@ -87,6 +87,7 @@ module Fenestra
         close_requested
         false
       end
+      native.on_redraw { answer_configure }
       @owner.try &.adopt(self)
       @connection.add(self)
       apply_cursor
@@ -204,6 +205,8 @@ module Fenestra
     # Whether something was drawn since the last `FrameEvent`: wayland also
     # reports frames that only answer a configure.
     @drawn = false
+    # The logical size and scale of the content on screen; nil without any.
+    @shown_size : {Int32, Int32, Float64}? = nil
 
     # Handles what happens to the surface itself; input goes to the
     # connection.
@@ -434,6 +437,13 @@ module Fenestra
       @events << ResizeEvent.new(@width, @height, pixel_width, pixel_height, @scale)
     end
 
+    # Answers a configure that leaves the size alone, keeping the content.
+    # After a `ResizeEvent` the program's next frame answers instead, so that
+    # no frame of the wrong size or without content shows in between.
+    private def answer_configure : Nil
+      native.present { } if @shown_size == {@width, @height, @scale}
+    end
+
     # Drawing.
 
     # Shows *rgba*, rows of straight RGBA pixels from the top, *width* x
@@ -503,13 +513,17 @@ module Fenestra
       return if @unmapped
       gl = self.gl
       capture.shown(nil, pixel_width, pixel_height) { gl.read(pixel_width, pixel_height) }
-      @drawn = true
-      native.present { gl.swap }
+      drawn if native.present { gl.swap }
     end
 
     # Notes that *buffer* was *presented*, or takes it back when it was not.
     private def shown(buffer : ShmBuffer | Dmabuf, presented : Bool) : Nil
-      presented ? (@drawn = true) : buffer.release
+      presented ? drawn : buffer.release
+    end
+
+    private def drawn : Nil
+      @drawn = true
+      @shown_size = {@width, @height, @scale}
     end
 
     # Sets how many compositor frames `#swap_buffers` waits for; 0 does
