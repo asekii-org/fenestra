@@ -16,7 +16,7 @@ license: MIT
 dependencies:
   wayland:
     github: asekii-org/wayland
-    version: "~> 0.1.4"
+    version: "~> 0.9"
   gfxutil:
     github: asekii-org/gfxutil
     version: "~> 0.1.3"
