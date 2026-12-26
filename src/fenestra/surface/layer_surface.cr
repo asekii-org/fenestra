@@ -39,7 +39,7 @@ module Fenestra
 
     # Returns true when the compositor supports layer surfaces.
     def self.supported? : Bool
-      !Connection.instance.layer_shell.nil?
+      !Connection.instance.app.layer_shell.nil?
     end
 
     getter layer : Layer
@@ -51,8 +51,6 @@ module Fenestra
     getter keyboard : Keyboard
     # The screen the surface is on; nil when the compositor picked one.
     getter output : Output?
-
-    protected getter role : Wayland::ZwlrLayerSurfaceV1
 
     # Opens a layer surface *width* x *height* logical pixels.
     #
@@ -67,7 +65,8 @@ module Fenestra
                    @exclusive_zone : Int32 = 0, @margin : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0},
                    @keyboard : Keyboard = Keyboard::None, @output : Output? = nil, namespace : String = "")
       super(width, height)
-      shell = @connection.layer_shell || raise Error.new("The compositor does not support layer surfaces")
+      raise Error.new("The compositor does not support layer surfaces") unless @connection.app.layer_shell
+      check_size(width, height)
       if width == 0 && !(@anchor.left? && @anchor.right?)
         raise ArgumentError.new("A width of 0 needs the surface anchored left and right")
       end
@@ -75,10 +74,9 @@ module Fenestra
         raise ArgumentError.new("A height of 0 needs the surface anchored top and bottom")
       end
       @asked = {width, height}
-      @role = shell.get_layer_surface(@surface, @output.try &.proxy, @layer.value, namespace)
-      @role.on_event { |opcode, args| role_event(opcode, args) }
-      send_state
-      map
+      open(Wayland::Window::Role::Layer.new(level(@layer), anchors: sides(@anchor), margins: margins(@margin),
+        exclusive: @exclusive_zone, keyboard: interactivity(@keyboard), namespace: namespace,
+        output: @output.try(&.native)))
     end
 
     # Returns true while `#hide` keeps the surface off the screen.
@@ -92,88 +90,65 @@ module Fenestra
     def hide : Nil
       return if @unmapped || closed?
       @unmapped = true
-      @surface.attach(nil, 0, 0)
-      commit_state
+      @drawn = false
+      native.hide
+      @connection.flush
     end
 
     # Puts a surface `#hide` took off the screen back, waiting for the
     # compositor to configure it again; a `ResizeEvent` follows, after
     # which the next frame shows.
     def show : Nil
-      return unless @unmapped && !closed?
+      return if !@unmapped || closed?
       @unmapped = false
-      @frame_callback.try &.destroy
-      @frame_callback = nil
       @configured = false
-      # Unmapping returns the role to its state right after
-      # get_layer_surface; KWin forgets what was set and sends no
-      # configure until it is set again.
-      send_state
-      @surface.commit
-      until @configured || closed?
+      native.show
+      until native.configured? || closed?
         @connection.roundtrip
       end
+      resized_now if !closed? && !@configured && configure_size(native.width, native.height)
     end
 
     # Asks for a new size in logical pixels; 0 stretches between anchored
     # edges. A `ResizeEvent` follows when the size changes.
     def resize(width : Int32, height : Int32) : Nil
-      raise ArgumentError.new("Layer surface size must not be negative, got #{width}x#{height}") if width < 0 || height < 0
-      @role.set_size(width.to_u32, height.to_u32)
+      check_size(width, height)
       @asked = {width, height}
-      commit_state
+      native.resize({width, 1}.max, {height, 1}.max)
     end
 
     # Moves the surface to *layer*. Raises `Error` when the compositor
     # cannot move layer surfaces between layers.
     def layer=(layer : Layer) : Layer
-      raise Error.new("The compositor cannot change the layer of a layer surface") if @role.version < 2
-      @role.set_layer(layer.value)
-      commit_state
+      unless native.adjust_layer(level: level(layer))
+        raise Error.new("The compositor cannot change the layer of a layer surface")
+      end
       @layer = layer
     end
 
     # Sets the screen edges the surface sticks to.
     def anchor=(anchor : Edges) : Edges
-      @role.set_anchor(anchor.value)
-      commit_state
+      native.adjust_layer(anchors: sides(anchor))
       @anchor = anchor
     end
 
     # Sets how many logical pixels along the anchored edge stay free of
     # windows (see `.new`).
     def exclusive_zone=(zone : Int32) : Int32
-      @role.set_exclusive_zone(zone)
-      commit_state
+      native.adjust_layer(exclusive: zone)
       @exclusive_zone = zone
     end
 
     # Sets the margins, `{top, right, bottom, left}` in logical pixels.
     def margin=(margin : {Int32, Int32, Int32, Int32}) : {Int32, Int32, Int32, Int32}
-      @role.set_margin(*margin)
-      commit_state
+      native.adjust_layer(margins: margins(margin))
       @margin = margin
     end
 
     # Sets whether the surface takes keyboard focus.
     def keyboard=(keyboard : Keyboard) : Keyboard
-      @role.set_keyboard_interactivity(keyboard.value)
-      commit_state
+      native.adjust_layer(keyboard: interactivity(keyboard))
       @keyboard = keyboard
-    end
-
-    private def send_state : Nil
-      @role.set_layer(@layer.value) if @role.version >= 2
-      @role.set_size(@asked[0].to_u32, @asked[1].to_u32)
-      @role.set_anchor(@anchor.value)
-      @role.set_exclusive_zone(@exclusive_zone)
-      @role.set_margin(*@margin)
-      @role.set_keyboard_interactivity(@keyboard.value)
-    end
-
-    private def commit_state : Nil
-      @surface.commit
-      @connection.flush
     end
 
     protected def output_removed(output : Output) : Nil
@@ -182,17 +157,34 @@ module Fenestra
     end
 
     protected def destroy_role : Nil
-      @role.destroy
     end
 
-    private def role_event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::ZwlrLayerSurfaceV1::ON_CONFIGURE
-        @role.ack_configure(args[0].u)
-        resized_now if configure_size(args[1].u.to_i, args[2].u.to_i)
-      when Wayland::ZwlrLayerSurfaceV1::ON_CLOSED
-        close_requested
-      end
+    private def check_size(width : Int32, height : Int32) : Nil
+      return if width >= 0 && height >= 0
+      raise ArgumentError.new("Layer surface size must not be negative, got #{width}x#{height}")
+    end
+
+    private def level(layer : Layer) : Wayland::Window::Role::Layer::Level
+      Wayland::Window::Role::Layer::Level.new(layer.value.to_u32)
+    end
+
+    private def interactivity(keyboard : Keyboard) : Wayland::Window::Role::Layer::Keyboard
+      Wayland::Window::Role::Layer::Keyboard.new(keyboard.value.to_u32)
+    end
+
+    private def sides(edges : Edges) : Wayland::Window::Sides
+      sides = Wayland::Window::Sides::None
+      sides |= Wayland::Window::Sides::Left if edges.left?
+      sides |= Wayland::Window::Sides::Right if edges.right?
+      sides |= Wayland::Window::Sides::Top if edges.top?
+      sides |= Wayland::Window::Sides::Bottom if edges.bottom?
+      sides
+    end
+
+    # Wayland's order is left, right, top, bottom; ours is top, right, bottom, left.
+    private def margins(margin : {Int32, Int32, Int32, Int32}) : {Int32, Int32, Int32, Int32}
+      top, right, bottom, left = margin
+      {left, right, top, bottom}
     end
   end
 end

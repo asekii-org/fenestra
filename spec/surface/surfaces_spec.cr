@@ -105,6 +105,21 @@ describe Popup do
     end
   end
 
+  it "sends a FrameEvent only after a drawn frame" do
+    with_parent do |window|
+      popup = Popup.new(window, 100, 50)
+      fill(popup)
+      next_event(popup, FrameEvent)
+      settle(popup)
+      popup.reposition({30, 30, 1, 1}, width: 120)
+      events = settle(popup, 300)
+      events.any?(ResizeEvent).should be_true
+      events.any?(FrameEvent).should be_false
+      fill(popup)
+      next_event(popup, FrameEvent)
+    end
+  end
+
   it "flips to stay on screen" do
     with_parent do |window|
       # The tiled window fills the screen, so its bottom is the screen's.

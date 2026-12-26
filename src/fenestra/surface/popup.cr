@@ -44,9 +44,15 @@ module Fenestra
     end
 
     # The x position, in logical pixels, relative to the parent.
-    getter x = 0
+    def x : Int32
+      native.position[0]
+    end
+
     # The y position, in logical pixels, relative to the parent.
-    getter y = 0
+    def y : Int32
+      native.position[1]
+    end
+
     getter parent : Window | Popup | LayerSurface
 
     # Where a popup goes on its parent; builds the positioner for it.
@@ -60,19 +66,10 @@ module Fenestra
       def initialize(@anchor_rect, @anchor, @gravity, @adjust, @offset)
       end
 
-      def positioner(wm_base : Wayland::XdgWmBase, parent : Surface, width : Int32, height : Int32) : Wayland::XdgPositioner
-        positioner = wm_base.create_positioner
-        positioner.set_size(width, height)
-        positioner.set_anchor_rect(*@anchor_rect)
-        positioner.set_anchor(@anchor.value)
-        positioner.set_gravity(@gravity.value)
-        positioner.set_constraint_adjustment(@adjust.value)
-        positioner.set_offset(*@offset)
-        if positioner.version >= 3
-          positioner.set_reactive
-          positioner.set_parent_size(parent.width, parent.height)
-        end
-        positioner
+      def native : Wayland::Window::Placement
+        Wayland::Window::Placement.new(@anchor_rect, anchor: Wayland::Window::Side.new(@anchor.value),
+          gravity: Wayland::Window::Side.new(@gravity.value), offset: @offset,
+          adjust: Wayland::Window::Adjustment.new(@adjust.value))
       end
     end
 
@@ -101,12 +98,6 @@ module Fenestra
       @placement.offset
     end
 
-    protected getter xdg : Wayland::XdgSurface
-
-    @popup : Wayland::XdgPopup
-    @pending = {0, 0, 0, 0}
-    @reposition_token = 0_u32
-
     # Opens a popup *width* x *height* logical pixels on *parent*.
     #
     # The popup's *anchor* point of *anchor_rect* (`{x, y, width, height}`
@@ -121,22 +112,7 @@ module Fenestra
       raise ArgumentError.new("Popup size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height, @parent)
       @placement = Placement.new(anchor_rect, anchor, gravity, adjust, offset)
-      @xdg = @connection.wm_base.get_xdg_surface(@surface)
-      @xdg.on_event { |opcode, args| configure(args[0].u) if opcode == Wayland::XdgSurface::ON_CONFIGURE }
-      positioner = @placement.positioner(@connection.wm_base, @parent, width, height)
-      parent = @parent
-      xdg_parent = case parent
-                   when Window then parent.xdg
-                   when Popup  then parent.xdg
-                   end
-      @popup = popup = @xdg.get_popup(xdg_parent, positioner)
-      parent.role.get_popup(popup) if parent.is_a?(LayerSurface)
-      positioner.destroy
-      @popup.on_event { |opcode, args| popup_event(opcode, args) }
-      if grab && (seat = @connection.seat)
-        @popup.grab(seat, @connection.serial)
-      end
-      map
+      open(Wayland::Window::Role::Popup.new(@parent.native, @placement.native, grab: grab))
     end
 
     # Moves the popup to a new place on its parent, keeping what is not
@@ -146,36 +122,15 @@ module Fenestra
     def reposition(anchor_rect : {Int32, Int32, Int32, Int32} = self.anchor_rect, *, width : Int32 = @width,
                    height : Int32 = @height, anchor : Anchor = self.anchor, gravity : Anchor = self.gravity,
                    adjust : Adjust = self.adjust, offset : {Int32, Int32} = self.offset) : Nil
-      raise Error.new("The compositor cannot move popups") if @popup.version < 3
+      raise Error.new("The compositor cannot move popups") if @connection.app.wm_base.version < 3
       raise ArgumentError.new("Popup size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       @placement = Placement.new(anchor_rect, anchor, gravity, adjust, offset)
-      positioner = @placement.positioner(@connection.wm_base, @parent, width, height)
-      @reposition_token &+= 1
-      @popup.reposition(positioner, @reposition_token)
-      positioner.destroy
+      native.placement = @placement.native
+      native.resize(width, height)
       @connection.flush
     end
 
     protected def destroy_role : Nil
-      @popup.destroy
-      @xdg.destroy
-    end
-
-    private def popup_event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::XdgPopup::ON_CONFIGURE
-        @pending = {args[0].i, args[1].i, args[2].i, args[3].i}
-      when Wayland::XdgPopup::ON_POPUP_DONE
-        close_requested
-      end
-    end
-
-    private def configure(serial : UInt32) : Nil
-      @xdg.ack_configure(serial)
-      x, y, width, height = @pending
-      @x = x
-      @y = y
-      resized_now if configure_size(width, height)
     end
   end
 end

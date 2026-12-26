@@ -28,7 +28,7 @@ module Fenestra
     # DRM fourcc of 32-bit pixels without alpha: bytes R, G, B, X in memory.
     XBGR8888 = 0x34324258_u32
 
-    @wl_buffer : Wayland::WlBuffer?
+    @wl_buffer : Wayland::Protocol::WlBuffer?
     @on_release : Proc(Nil)?
 
     # Describes a *width* x *height* buffer in *fourcc* format with up to
@@ -50,26 +50,29 @@ module Fenestra
       !@on_release.nil?
     end
 
+    # Ends this showing and tells the caller of `#wl_buffer`.
+    protected def release : Nil
+      callback = @on_release
+      @on_release = nil
+      callback.try &.call
+    end
+
     # The Wayland buffer for it, made on first use; *on_release* runs when
     # the compositor lets go of this showing.
-    protected def wl_buffer(connection : Connection, &on_release : ->) : Wayland::WlBuffer
+    protected def wl_buffer(connection : Connection, &on_release : ->) : Wayland::Protocol::WlBuffer
       @on_release = on_release
       @wl_buffer ||= begin
         dmabuf = connection.dmabuf || raise Error.new("The compositor does not take dma-bufs")
-        params = dmabuf.create_params
+        params = dmabuf.create_params(Wayland::NoopData.new)
         @planes.each_with_index do |plane, i|
           params.add(plane.fd, i.to_u32, plane.offset, plane.stride, (@modifier >> 32).to_u32,
             (@modifier & 0xffffffff).to_u32)
         end
-        buffer = params.create_immed(@width, @height, @fourcc, 0_u32)
-        params.destroy
-        buffer.on_event do |opcode, _|
-          if opcode == Wayland::WlBuffer::ON_RELEASE
-            callback = @on_release
-            @on_release = nil
-            callback.try &.call
-          end
+        buffer = params.create_immed(@width, @height, @fourcc,
+          Wayland::Protocol::ZwpLinuxBufferParamsV1::Flags::None, connection.app.handle) do |_, _, event|
+          release if event.is_a?(Wayland::Protocol::WlBuffer::Event::Release)
         end
+        params.destroy
         buffer
       end
     end

@@ -49,19 +49,6 @@ module Fenestra
     getter tiled = Edges::None
     getter capabilities = Capabilities::All
 
-    private STATE_FLAGS = {
-      Wayland::XdgToplevel::State::MAXIMIZED  => WindowStates::Maximized,
-      Wayland::XdgToplevel::State::FULLSCREEN => WindowStates::Fullscreen,
-      Wayland::XdgToplevel::State::ACTIVATED  => WindowStates::Activated,
-      Wayland::XdgToplevel::State::SUSPENDED  => WindowStates::Suspended,
-    }
-
-    private TILED_EDGES = {
-      Wayland::XdgToplevel::State::TILED_LEFT   => Edges::Left,
-      Wayland::XdgToplevel::State::TILED_RIGHT  => Edges::Right,
-      Wayland::XdgToplevel::State::TILED_TOP    => Edges::Top,
-      Wayland::XdgToplevel::State::TILED_BOTTOM => Edges::Bottom,
-    }
     @states = WindowStates::None
 
     def maximized? : Bool
@@ -89,23 +76,19 @@ module Fenestra
 
     # The largest size, in logical pixels, the window can usefully take,
     # such as the work area of its screen; nil until the compositor says.
-    getter bounds : {Int32, Int32}?
+    def bounds : {Int32, Int32}?
+      bounds = native.bounds
+      bounds if bounds && bounds[0] > 0 && bounds[1] > 0
+    end
+
     # The window this one is a dialog or child window of.
     getter parent : Window?
     getter? modal = false
 
-    protected getter toplevel : Wayland::XdgToplevel
-
-    protected getter xdg : Wayland::XdgSurface
-    @decoration : Wayland::ZxdgToplevelDecorationV1?
-    @dialog : Wayland::XdgDialogV1?
-    @exported : Wayland::ZxdgExportedV2?
+    @exported : Wayland::Protocol::ZxdgExportedV2?
     @handle : String?
-    @imported : Wayland::ZxdgImportedV2?
-    @icon_buffer : ShmBuffer?
-    @pending_size = {0, 0}
-    @pending_states = [] of UInt32
-    @pending_decorated = false
+    @states_known = false
+    @imported : Wayland::Protocol::ZxdgImportedV2?
     @min_size = {0, 0}
     @max_size = {0, 0}
 
@@ -118,43 +101,31 @@ module Fenestra
     # Raises `Error` when no Wayland compositor is reachable.
     def initialize(@title : String, width : Int32, height : Int32, *, @resizable : Bool = true,
                    decorated : Bool = true, @app_id : String? = nil, parent : Window? = nil, modal : Bool = false)
-      raise ArgumentError.new("Window size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
+      raise ArgumentError.new("Window size must be positive, got #{width}x#{height}") unless width > 0 && height > 0
+      raise Error.new("The parent window is closed") if parent.try(&.closed?)
       super(width, height)
-      @xdg = @connection.wm_base.get_xdg_surface(@surface)
-      @xdg.on_event { |opcode, args| configure(args[0].u) if opcode == Wayland::XdgSurface::ON_CONFIGURE }
-      @toplevel = @xdg.get_toplevel
-      @toplevel.on_event { |opcode, args| toplevel_event(opcode, args) }
-      @toplevel.set_title(@title)
-      @app_id.try { |id| @toplevel.set_app_id(id) }
-      if manager = @connection.decorations
-        decoration = manager.get_toplevel_decoration(@toplevel)
-        decoration.on_event do |opcode, args|
-          if opcode == Wayland::ZxdgToplevelDecorationV1::ON_CONFIGURE
-            @pending_decorated = args[0].u == Wayland::ZxdgToplevelDecorationV1::Mode::SERVER_SIDE
-          end
-        end
-        decoration.set_mode(decoration_mode(decorated))
-        @decoration = decoration
-      end
+      size = {width, height}
+      native = @connection.app.window(Wayland::Window::Role::Toplevel.new(@title, @app_id, above: parent.try(&.native)), size: size, style: style)
+      @native = native
+      native.decorated = decorated
       apply_size_limits
       self.parent = parent if parent
       self.modal = true if modal
-      map
-      if token = ENV.delete("XDG_ACTIVATION_TOKEN")
-        @connection.activation.try &.activate(token, @surface)
-      end
+      map(native)
       capture.setup(pixel_width, pixel_height)
     end
 
     # Sets the title.
     def title=(title : String) : String
-      @toplevel.set_title(title)
+      native.title = title
+      @connection.flush
       @title = title
     end
 
     # Sets the app id, which the desktop matches to a `.desktop` file.
     def app_id=(app_id : String) : String
-      @toplevel.set_app_id(app_id)
+      native.app_id = app_id
+      @connection.flush
       @app_id = app_id
     end
 
@@ -163,7 +134,7 @@ module Fenestra
     def min_size(width : Int32, height : Int32) : Nil
       @min_size = {width, height}
       apply_size_limits
-      @surface.commit
+      @connection.flush
     end
 
     # Sets the largest size, in logical pixels, a user can resize the
@@ -171,7 +142,7 @@ module Fenestra
     def max_size(width : Int32, height : Int32) : Nil
       @max_size = {width, height}
       apply_size_limits
-      @surface.commit
+      @connection.flush
     end
 
     # Makes the window *width* x *height* logical pixels, within
@@ -187,6 +158,7 @@ module Fenestra
       height = Math.min(height, @max_size[1]) if @max_size[1] > 0
       if configure_size(width, height)
         apply_size_limits
+        native.resize(width, height)
         resized_now
       end
       true
@@ -196,52 +168,46 @@ module Fenestra
     def resizable=(resizable : Bool) : Bool
       @resizable = resizable
       apply_size_limits
-      @surface.commit
+      @connection.flush
       resizable
     end
 
     private def apply_size_limits : Nil
-      if @resizable
-        @toplevel.set_min_size(*@min_size)
-        @toplevel.set_max_size(*@max_size)
-      else
-        @toplevel.set_min_size(@width, @height)
-        @toplevel.set_max_size(@width, @height)
-      end
+      minimum, maximum = @resizable ? {@min_size, @max_size} : { {@width, @height}, {@width, @height} }
+      native.min_size = minimum
+      native.max_size = maximum
     end
 
     # Asks the compositor for a title bar and border, or for none; a
     # `StateEvent` reports the answer. Compositors without server-side
     # decorations ignore it, and the window stays undecorated.
     def decorated=(decorated : Bool) : Bool
-      if decoration = @decoration
-        decoration.set_mode(decoration_mode(decorated))
-        @surface.commit
-        @connection.flush
-      end
+      native.decorated = decorated
+      @connection.flush
       decorated
-    end
-
-    private def decoration_mode(decorated : Bool) : UInt32
-      decorated ? Wayland::ZxdgToplevelDecorationV1::Mode::SERVER_SIDE : Wayland::ZxdgToplevelDecorationV1::Mode::CLIENT_SIDE
     end
 
     # Asks the compositor to make the window fill its screen, or to stop.
     def fullscreen=(fullscreen : Bool) : Bool
-      fullscreen ? fullscreen(nil) : (@toplevel.unset_fullscreen; @connection.flush)
+      native.fullscreen = fullscreen
+      @connection.flush
       fullscreen
     end
 
     # Asks the compositor to make the window fill *output*, or the screen
     # it picks when nil.
     def fullscreen(output : Output?) : Nil
-      @toplevel.set_fullscreen(output.try &.proxy)
+      if output
+        native.fullscreen = output.native
+      else
+        native.fullscreen = true
+      end
       @connection.flush
     end
 
     # Asks the compositor to maximize the window, or to restore it.
     def maximized=(maximized : Bool) : Bool
-      maximized ? @toplevel.set_maximized : @toplevel.unset_maximized
+      native.maximized = maximized
       @connection.flush
       maximized
     end
@@ -249,15 +215,14 @@ module Fenestra
     # Asks the compositor to minimize the window. Nothing reports when it
     # is minimized or restored.
     def minimize : Nil
-      @toplevel.set_minimized
+      native.minimize
       @connection.flush
     end
 
     # Starts moving the window with the pointer, as dragging a title bar
     # does; call it from the mouse press that starts the move.
     def start_move : Nil
-      return unless seat = @connection.seat
-      @toplevel.move(seat, @connection.serial)
+      native.begin_move
       @connection.flush
     end
 
@@ -265,8 +230,7 @@ module Fenestra
     # a border or corner does; call it from the mouse press that starts the
     # resize.
     def start_resize(edges : Edges) : Nil
-      return unless seat = @connection.seat
-      @toplevel.resize(seat, @connection.serial, edges.value)
+      native.begin_resize(Wayland::Window::ResizeEdge.new(edges.value.to_u32))
       @connection.flush
     end
 
@@ -274,8 +238,7 @@ module Fenestra
     # such) at *x*, *y* in logical pixels; call it from the mouse press
     # that opens it.
     def show_window_menu(x : Int32, y : Int32) : Nil
-      return unless seat = @connection.seat
-      @toplevel.show_window_menu(seat, @connection.serial, x, y)
+      native.show_menu(x, y)
       @connection.flush
     end
 
@@ -283,8 +246,8 @@ module Fenestra
     # or a standalone window when nil.
     def parent=(parent : Window?) : Window?
       raise Error.new("The parent window is closed") if parent.try &.closed?
-      raise ArgumentError.new("A window cannot be its own parent") if parent.same?(self)
-      @toplevel.set_parent(parent.try &.toplevel)
+      raise ArgumentError.new("A window cannot be its own parent") if same?(parent)
+      native.parent = parent.try &.native
       @connection.flush
       @parent = parent
     end
@@ -293,11 +256,8 @@ module Fenestra
     # `#parent`, blocking input to the parent, or to stop. Compositors
     # without dialog support ignore it.
     def modal=(modal : Bool) : Bool
-      if manager = @connection.wm_dialog
-        dialog = @dialog ||= manager.get_xdg_dialog(@toplevel)
-        modal ? dialog.set_modal : dialog.unset_modal
-        @connection.flush
-      end
+      native.modal = modal
+      @connection.flush
       @modal = modal
     end
 
@@ -306,13 +266,8 @@ module Fenestra
     # windows.
     def export_handle : String?
       return @handle if @handle
-      return unless exporter = @connection.exporter
-      exported = exporter.export_toplevel(@surface)
-      exported.on_event do |opcode, args|
-        @handle = Wayland.string(args, 0) if opcode == Wayland::ZxdgExportedV2::ON_HANDLE
-      end
-      @exported = exported
-      @connection.roundtrip
+      @exported ||= @connection.export(native.surface) { |handle| @handle = handle }
+      @connection.roundtrip if @exported
       @handle
     end
 
@@ -322,16 +277,12 @@ module Fenestra
     def parent_handle=(handle : String?) : String?
       @imported.try &.destroy
       @imported = nil
-      if handle && (importer = @connection.importer)
-        imported = importer.import_toplevel(handle)
-        imported.on_event do |opcode, _|
-          if opcode == Wayland::ZxdgImportedV2::ON_DESTROYED
-            imported.destroy
-            @imported = nil if @imported.same?(imported)
-          end
+      if handle
+        @imported = @connection.import(handle) do
+          @imported.try &.destroy
+          @imported = nil
         end
-        imported.set_parent_of(@surface)
-        @imported = imported
+        @imported.try &.set_parent_of(native.surface)
       end
       @connection.flush
       handle
@@ -341,16 +292,7 @@ module Fenestra
     # from its `.desktop` file when nil. Compositors without window icons
     # ignore it.
     def icon=(name : String?) : String?
-      return name unless manager = @connection.toplevel_icon
-      if name
-        icon = manager.create_icon
-        icon.set_name(name)
-        manager.set_icon(@toplevel, icon)
-        icon.destroy
-      else
-        manager.set_icon(@toplevel, nil)
-      end
-      release_icon_buffer
+      native.icon = name.try { |name| Wayland::Window::Icon.new(name) }
       @connection.flush
       name
     end
@@ -360,22 +302,19 @@ module Fenestra
     # Raises `ArgumentError` when *rgba* does not hold *size* x *size*
     # pixels.
     def icon(rgba : Bytes, size : Int32) : Nil
-      raise ArgumentError.new("Icon needs #{size * size * 4} bytes, got #{rgba.size}") if size <= 0 || rgba.size != size * size * 4
-      return unless manager = @connection.toplevel_icon
-      buffer = ShmBuffer.new(@connection.shm, size, size)
-      buffer.write(rgba)
-      icon = manager.create_icon
-      icon.add_buffer(buffer.buffer, 1)
-      manager.set_icon(@toplevel, icon)
-      icon.destroy
-      release_icon_buffer
-      @icon_buffer = buffer
+      if size <= 0 || rgba.size != size * size * 4
+        raise ArgumentError.new("Icon needs #{size * size * 4} bytes, got #{rgba.size}")
+      end
+      native.icon = Wayland::Window::Icon.new(size) do |canvas|
+        size.times do |y|
+          size.times do |x|
+            at = (y * size + x) * 4
+            color = IO::ByteFormat::BigEndian.decode(UInt32, rgba[at, 4])
+            canvas.fill_rect(x, y, 1, 1, Wayland::Window::Color.new(color))
+          end
+        end
+      end
       @connection.flush
-    end
-
-    private def release_icon_buffer : Nil
-      @icon_buffer.try &.destroy
-      @icon_buffer = nil
     end
 
     # Sets a tag that tells apart the program's windows across sessions,
@@ -383,64 +322,60 @@ module Fenestra
     # rules; *description* names it to the user. Compositors without
     # window tags ignore it.
     def tag(tag : String, description : String? = nil) : Nil
-      return unless manager = @connection.toplevel_tag
-      manager.set_toplevel_tag(@toplevel, tag)
-      manager.set_toplevel_description(@toplevel, description) if description
+      manager = @connection.toplevel_tag
+      toplevel = native.shell.xdg_toplevel
+      return if manager.nil? || toplevel.nil?
+      manager.set_toplevel_tag(toplevel, tag)
+      manager.set_toplevel_description(toplevel, description) if description
       @connection.flush
     end
 
     protected def destroy_role : Nil
-      release_icon_buffer
-      @imported.try &.destroy
-      @exported.try &.destroy
-      @dialog.try &.destroy
-      @decoration.try &.destroy
-      @toplevel.destroy
-      @xdg.destroy
+      @imported.try(&.destroy)
+      @imported = nil
+      @exported.try(&.destroy)
+      @exported = nil
     end
 
-    private def toplevel_event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::XdgToplevel::ON_CONFIGURE
-        @pending_size = {args[0].i, args[1].i}
-        @pending_states = words(args, 2)
-      when Wayland::XdgToplevel::ON_CLOSE
-        close_requested
-      when Wayland::XdgToplevel::ON_CONFIGURE_BOUNDS
-        width, height = args[0].i, args[1].i
-        @bounds = width > 0 && height > 0 ? {width, height} : nil
-      when Wayland::XdgToplevel::ON_WM_CAPABILITIES
-        @capabilities = words(args, 0).reduce(Capabilities::None) do |all, word|
-          case word
-          when Wayland::XdgToplevel::WmCapabilities::WINDOW_MENU then all | Capabilities::WindowMenu
-          when Wayland::XdgToplevel::WmCapabilities::MAXIMIZE    then all | Capabilities::Maximize
-          when Wayland::XdgToplevel::WmCapabilities::FULLSCREEN  then all | Capabilities::Fullscreen
-          when Wayland::XdgToplevel::WmCapabilities::MINIMIZE    then all | Capabilities::Minimize
-          else                                                        all
-          end
-        end
+    protected def surface_event(event : Wayland::Window::Event::Any) : Nil
+      case event
+      when Wayland::Window::Event::StatesChanged, Wayland::Window::Event::DecorationChanged
+        sync_states if @configured
+      when Wayland::Window::Event::CapabilitiesChanged
+        @capabilities = Capabilities::None
+        @capabilities |= Capabilities::WindowMenu if event.capabilities.window_menu?
+        @capabilities |= Capabilities::Maximize if event.capabilities.maximize?
+        @capabilities |= Capabilities::Fullscreen if event.capabilities.fullscreen?
+        @capabilities |= Capabilities::Minimize if event.capabilities.minimize?
+      else
+        super
       end
     end
 
-    private def words(args : Wayland::Args, i : Int32) : Array(UInt32)
-      bytes = Wayland.bytes(args, i)
-      Array(UInt32).new(bytes.size // 4) { |j| IO::ByteFormat::SystemEndian.decode(UInt32, bytes[j * 4, 4]) }
+    # States come before the size they led to.
+    private def resized_now : Nil
+      sync_states
+      super
     end
 
-    private def configure(serial : UInt32) : Nil
-      @xdg.ack_configure(serial)
-      first = !@configured
-      resized = configure_size(*@pending_size)
-      states = @pending_states
-      flags = STATE_FLAGS.reduce(WindowStates::None) { |all, (state, flag)| states.includes?(state) ? all | flag : all }
-      flags |= WindowStates::Decorated if @decoration && @pending_decorated
-      tiled = TILED_EDGES.reduce(Edges::None) { |all, (state, edge)| states.includes?(state) ? all | edge : all }
-      if first || flags != @states || tiled != @tiled
-        @states = flags
-        @tiled = tiled
-        @events << StateEvent.new(flags, tiled)
-      end
-      resized_now if resized
+    private def sync_states : Nil
+      from = native.states
+      states = WindowStates::None
+      states |= WindowStates::Maximized if from.maximized?
+      states |= WindowStates::Fullscreen if from.fullscreen?
+      states |= WindowStates::Activated if from.activated?
+      states |= WindowStates::Suspended if from.suspended?
+      states |= WindowStates::Decorated if native.decorated?
+      tiled = Edges::None
+      tiled |= Edges::Top if from.tiled_top?
+      tiled |= Edges::Bottom if from.tiled_bottom?
+      tiled |= Edges::Left if from.tiled_left?
+      tiled |= Edges::Right if from.tiled_right?
+      return if @states_known && states == @states && tiled == @tiled
+      @states_known = true
+      @states = states
+      @tiled = tiled
+      push(StateEvent.new(states, tiled))
     end
   end
 end

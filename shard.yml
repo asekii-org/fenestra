@@ -28,7 +28,6 @@ development_dependencies:
 
 libraries:
   wayland-client: ">= 1.22"
-  wayland-cursor: ">= 1.22"
   wayland-egl: ">= 18.1"
   xkbcommon: ">= 1.5"
   egl: ">= 1.5"

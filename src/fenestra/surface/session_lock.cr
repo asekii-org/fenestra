@@ -21,7 +21,7 @@ module Fenestra
   class SessionLock
     # Returns true when the compositor supports session locks.
     def self.supported? : Bool
-      !Connection.instance.session_lock.nil?
+      Connection.instance.app.can_lock?
     end
 
     getter? locked = false
@@ -29,27 +29,23 @@ module Fenestra
     getter surfaces = [] of LockSurface
 
     @finished = false
-    @lock : Wayland::ExtSessionLockV1
+    @lock : Wayland::Window::Lock
 
     # Locks the session, waiting until the compositor confirms it. Raises
     # `Error` when the compositor does not support session locks or
     # refuses the lock, such as when another program holds one.
     def initialize
       @connection = Connection.instance
-      manager = @connection.session_lock || raise Error.new("The compositor does not support session locks")
-      @lock = manager.lock
-      @lock.on_event do |opcode, _|
-        case opcode
-        when Wayland::ExtSessionLockV1::ON_LOCKED   then @locked = true
-        when Wayland::ExtSessionLockV1::ON_FINISHED then finished
-        end
+      unless @connection.app.can_lock?
+        raise Error.new("The compositor does not support session locks")
       end
+      @lock = lock = @connection.app.lock
+      lock.on_lock { @locked = true }
+      lock.on_finish { finished }
       until @locked || @finished
         @connection.roundtrip
       end
-      return if @locked
-      @lock.destroy
-      raise Error.new("The compositor refused to lock the session")
+      raise Error.new("The compositor refused to lock the session") unless @locked
     end
 
     # Returns the finished state: true once the compositor ended the lock
@@ -74,10 +70,10 @@ module Fenestra
     # Unlocks the session and closes the lock surfaces.
     def unlock : Nil
       return if @finished
-      close_surfaces
-      @lock.unlock_and_destroy if @locked
       @locked = false
       @finished = true
+      close_surfaces
+      @lock.unlock
       @connection.roundtrip
     end
 
@@ -86,10 +82,10 @@ module Fenestra
     end
 
     private def finished : Nil
+      return if @finished
       @finished = true
       @locked = false
-      @surfaces.each &.close_requested
-      @lock.destroy
+      @surfaces.dup.each &.close_requested
     end
 
     private def close_surfaces : Nil
@@ -102,20 +98,9 @@ module Fenestra
   class LockSurface < Surface
     getter output : Output
 
-    @role : Wayland::ExtSessionLockSurfaceV1
-
-    protected def initialize(@lock : SessionLock, role_factory : Wayland::ExtSessionLockV1, @output : Output)
+    protected def initialize(@lock : SessionLock, native_lock : Wayland::Window::Lock, @output : Output)
       super(0, 0)
-      @role = role_factory.get_lock_surface(@surface, @output.proxy)
-      @role.on_event do |opcode, args|
-        if opcode == Wayland::ExtSessionLockSurfaceV1::ON_CONFIGURE
-          @role.ack_configure(args[0].u)
-          resized_now if configure_size(args[1].u.to_i, args[2].u.to_i)
-        end
-      end
-      # The lock configures its surfaces unasked; committing before the
-      # first buffer is a protocol error.
-      map(commit: false)
+      map(native_lock.cover(@output.native, style))
     end
 
     protected def output_removed(output : Output) : Nil
@@ -125,7 +110,6 @@ module Fenestra
 
     protected def destroy_role : Nil
       @lock.forget(self)
-      @role.destroy
     end
   end
 end
