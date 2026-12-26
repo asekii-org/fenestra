@@ -19,7 +19,7 @@ dependencies:
     github: asekii-org/fenestra
 ```
 
-System libraries: `wayland-client`, `wayland-cursor`, `wayland-egl`,
+System libraries: `wayland-client`, `wayland-egl`,
 `xkbcommon` and `egl`.
 
 ## Usage

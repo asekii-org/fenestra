@@ -25,8 +25,6 @@ module Fenestra
     # Whether the subsurface's drawing waits for the parent's next frame.
     getter? sync : Bool
 
-    @role : Wayland::WlSubsurface
-
     # Places a subsurface *width* x *height* logical pixels at *x*, *y* on
     # *parent*. A *sync* subsurface shows what it draws only when the
     # parent next draws, so both change in the same frame. Raises `Error`
@@ -35,14 +33,8 @@ module Fenestra
                    @sync : Bool = false)
       raise ArgumentError.new("Subsurface size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height, @parent)
-      subcompositor = @connection.subcompositor || raise Error.new("The compositor has no subsurfaces")
-      @role = subcompositor.get_subsurface(@surface, @parent.surface)
-      @role.set_position(@x, @y)
-      @sync ? @role.set_sync : @role.set_desync
-      configure_size(width, height)
-      map
-      commit_parent
-      resized_now
+      raise Error.new("The compositor has no subsurfaces") unless @connection.app.subcompositor
+      open(Wayland::Window::Role::Subsurface.new(@parent.native, @x, @y, sync: @sync))
     end
 
     # Moves the subsurface to *x*, *y* in logical pixels relative to its
@@ -50,13 +42,14 @@ module Fenestra
     def position(x : Int32, y : Int32) : Nil
       @x = x
       @y = y
-      @role.set_position(x, y)
-      commit_parent
+      native.move(x, y)
+      @connection.flush
     end
 
     # Changes the size in logical pixels; a `ResizeEvent` follows.
     def resize(width : Int32, height : Int32) : Nil
       raise ArgumentError.new("Subsurface size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
+      native.resize(width, height)
       resized_now if configure_size(width, height)
     end
 
@@ -64,22 +57,22 @@ module Fenestra
     # same parent or the parent itself; shows with the parent's next frame.
     def place_above(sibling : Surface) : Nil
       check_sibling(sibling)
-      @role.place_above(sibling.surface)
-      commit_parent
+      native.place_above(sibling.native)
+      @connection.flush
     end
 
     # Stacks the subsurface just below *sibling*, another subsurface of the
     # same parent or the parent itself; shows with the parent's next frame.
     def place_below(sibling : Surface) : Nil
       check_sibling(sibling)
-      @role.place_below(sibling.surface)
-      commit_parent
+      native.place_below(sibling.native)
+      @connection.flush
     end
 
     # Sets whether the subsurface's drawing waits for the parent's next
     # frame (see `.new`).
     def sync=(sync : Bool) : Bool
-      sync ? @role.set_sync : @role.set_desync
+      native.sync = sync
       @connection.flush
       @sync = sync
     end
@@ -91,15 +84,7 @@ module Fenestra
       raise Error.new("The sibling subsurface is closed") if sibling.closed?
     end
 
-    # Position and stacking are parent state; committing the parent alone
-    # applies them without waiting for its next drawing.
-    private def commit_parent : Nil
-      @parent.surface.commit unless @parent.closed?
-      @connection.flush
-    end
-
     protected def destroy_role : Nil
-      @role.destroy
     end
   end
 end

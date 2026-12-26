@@ -1,4 +1,5 @@
 require "wayland"
+require "wayland/window"
 require "./fenestra/lib/wayland"
 require "./fenestra/lib/xkb"
 require "gfxutil/gl"

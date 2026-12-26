@@ -7,8 +7,8 @@ module Fenestra
       @surface : Void*
 
       # Raises `Error` when the driver has no match for *hints*.
-      def initialize(@egl : Egl, wl_surface : Wayland::WlSurface, width : Int32, height : Int32, hints : GLHints)
-        @window = LibWaylandEGL.wl_egl_window_create(wl_surface.to_unsafe, width, height)
+      def initialize(@egl : Egl, wl_surface : Void*, width : Int32, height : Int32, hints : GLHints)
+        @window = LibWaylandEGL.wl_egl_window_create(wl_surface, width, height)
         raise Error.new("Cannot create a wl_egl_window") if @window.null?
         @context, @surface = begin
           @egl.window(hints, @window)

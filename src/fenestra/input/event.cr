@@ -368,21 +368,22 @@ module Fenestra
     getter mime : String
     @done = false
 
-    protected def initialize(@mime : String, @fd : Int32, @connection : Connection)
+    protected def initialize(@request : Wayland::Window::ContentRequest)
+      @mime = @request.mime_type
     end
 
     # Sends *bytes* to the target.
     def reply(bytes : Bytes) : Nil
       return if @done
       @done = true
-      @connection.queue_write(@fd, bytes)
+      @request.reply(bytes)
     end
 
     # Sends the target nothing.
     def fail : Nil
       return if @done
       @done = true
-      LibC.close(@fd)
+      @request.fail
     end
   end
 

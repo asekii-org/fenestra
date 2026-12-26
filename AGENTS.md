@@ -11,9 +11,17 @@ dependencies:
     github: asekii-org/fenestra
 ```
 
-Needs system libs `wayland-client`, `wayland-cursor`, `wayland-egl`,
+Needs system libs `wayland-client`, `wayland-egl`,
 `xkbcommon`, `egl`. `require "fenestra"`; everything is under
 `Fenestra`.
+
+## Built on `Wayland::Window`
+
+`Connection` owns one `Wayland::Window::App`, and each `Surface` one
+`Wayland::Window` (`native`). wayland handles roles, configures, seats,
+cursors, clipboard and drags; the files in `connection/` translate its
+events into fenestra's. Handlers only queue events and never run user code.
+`App#step` cannot nest, so `watch` blocks run after it returns.
 
 ## Minimal loop
 
@@ -66,9 +74,10 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   `ReadOne`, else `Read` on old portals, plus `SettingChanged`. A bus
   reporting no portal (`ServiceUnknown`) closes it (`closed?`); unwatch
   `fd` then. Specs: `spec/platform/portal_spec.cr` (a fake bus in a fiber).
-- `LibSys` (`lib/sys.cr`) holds `poll`, `dup`, `memfd_create`: a C
-  function bound twice with different types fails to compile, so bind
-  them only there.
+- `LibSys` (`lib/sys.cr`) holds `dup` and `memfd_create`: a C function
+  bound twice with different types fails to compile, so bind them only
+  there. `poll` and `ppoll` are bound by wayland and poltergeist; use
+  `LibC.poll` with `LibC::WaylandPollFd`.
 - Closing a surface closes its popups and subsurfaces first.
 - `StateEvent` has `maximized?`, `fullscreen?`, `activated?`, `tiled :
   Edges`, `suspended?`, `decorated?`.

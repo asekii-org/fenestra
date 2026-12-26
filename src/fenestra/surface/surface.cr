@@ -36,17 +36,10 @@ module Fenestra
     # method popups go.
     getter text_cursor = {0, 0, 1, 1}
 
-    protected getter surface : Wayland::WlSurface
-    protected getter cursor_image : {ShmBuffer, Int32, Int32}?
-
     @connection : Connection
-    @viewport : Wayland::WpViewport?
-    @fractional_scale : Wayland::WpFractionalScaleV1?
-    @frame_callback : Wayland::WlCallback?
-    @blur_effect : Wayland::ExtBackgroundEffectSurfaceV1?
-    @kde_blur : Wayland::OrgKdeKwinBlur?
-    @constraint : Wayland::ZwpLockedPointerV1 | Wayland::ZwpConfinedPointerV1?
-    @buffer_scale = 1
+    @native : Wayland::Window?
+    @cursor_image : Wayland::Window::CursorImage?
+    @blur = false
     @configured = false
     # Whether a role took the surface off the screen (`LayerSurface#hide`);
     # frames are dropped then.
@@ -63,36 +56,50 @@ module Fenestra
 
     @gl : GLContext?
 
-    # Creates the `wl_surface` of a surface *width* x *height* logical
-    # pixels, owned by *owner* when given; subclasses give it a role.
+    # Prepares a surface *width* x *height* logical pixels, owned by *owner*
+    # when given; subclasses open it with a role.
     private def initialize(@width : Int32, @height : Int32, @owner : Surface? = nil)
       raise ArgumentError.new("Surface size must be positive, got #{@width}x#{@height}") if @width < 0 || @height < 0
       @connection = Connection.instance
       if owner = @owner
         raise Error.new("The parent surface is closed") if owner.closed?
       end
-      @surface = @connection.compositor.create_surface
-      @surface.on_event { |opcode, args| surface_event(opcode, args) }
-      @viewport = @connection.viewporter.try &.get_viewport(@surface)
-      if @viewport && (scaler = @connection.fractional)
-        fractional = scaler.get_fractional_scale(@surface)
-        fractional.on_event do |opcode, args|
-          rescale(args[0].u / 120.0) if opcode == Wayland::WpFractionalScaleV1::ON_PREFERRED_SCALE
-        end
-        @fractional_scale = fractional
-      end
     end
 
-    # Registers the surface, commits its role unless *commit* is false (a
-    # role the compositor configures on creation) and waits for the first
-    # configure.
-    private def map(commit : Bool = true) : Nil
+    # Returns the wayland window behind the surface.
+    protected def native : Wayland::Window
+      @native || raise Error.new("The surface is not open")
+    end
+
+    # Opens the surface as *role* and waits for the first configure.
+    private def open(role) : Nil
+      size = {Math.max(@width, 1), Math.max(@height, 1)}
+      map(@connection.app.window(role, size: size, style: style))
+    end
+
+    # Takes *native* as the surface's window, registers the surface and waits
+    # for the first configure.
+    private def map(native : Wayland::Window) : Nil
+      @native = native
+      @scale = native.scale
+      native.on_event { |event| surface_event(event) unless @closed }
+      native.on_close do
+        close_requested
+        false
+      end
       @owner.try &.adopt(self)
       @connection.add(self)
-      @surface.commit if commit
-      until @configured || @closed
+      apply_cursor
+      until native.configured? || @closed
         @connection.roundtrip
       end
+      return if @closed || @configured
+      resized_now if configure_size(native.width, native.height)
+    end
+
+    # Fenestra draws no shadow and no corners of its own.
+    private def style : Wayland::Window::Style
+      Wayland::Window::Style.new(0, blur: @blur)
     end
 
     # Returns the width in device pixels, the size buffers for `#blit` and
@@ -115,53 +122,23 @@ module Fenestra
     # translucent pixels, or to stop. The compositor picks the blur's
     # strength; one without blur support ignores the request (see `#blur?`).
     def blur=(blur : Bool) : Bool
-      if blur
-        return blur if @blur_effect || @kde_blur
-        if manager = @connection.background_blur
-          effect = manager.get_background_effect(@surface)
-          @blur_effect = effect
-          blur_region(effect)
-        elsif manager = @connection.kde_blur
-          kde = manager.create(@surface)
-          kde.set_region(nil)
-          kde.commit
-          @kde_blur = kde
-        else
-          return blur
-        end
-      else
-        return blur unless @blur_effect || @kde_blur
-        @blur_effect.try &.destroy
-        @blur_effect = nil
-        if kde = @kde_blur
-          @connection.kde_blur.try &.unset(@surface)
-          kde.release
-          @kde_blur = nil
-        end
-      end
-      @surface.commit
+      return blur if blur == @blur || !@connection.app.blur?
+      @blur = blur
+      native.style = style
       @connection.flush
       blur
     end
 
     # Returns whether the compositor blurs behind the surface.
     def blur? : Bool
-      !(@blur_effect || @kde_blur).nil?
-    end
-
-    # Blurs the whole surface; the region does not grow with the surface.
-    private def blur_region(effect : Wayland::ExtBackgroundEffectSurfaceV1) : Nil
-      region = @connection.compositor.create_region
-      region.add(0, 0, @width, @height)
-      effect.set_blur_region(region)
-      region.destroy
+      @blur && @connection.app.blur?
     end
 
     # Asks the compositor to bring the surface to the front and focus it;
     # compositors may only mark it as wanting attention.
     def activate : Nil
       request_activation_token do |token|
-        @connection.activation.try &.activate(token, @surface) if token && !@closed
+        native.activate(token) if token && !@closed
       end
     end
 
@@ -169,18 +146,7 @@ module Fenestra
     # attention, such as by an urgent hint in the task bar, without taking
     # the focus.
     def request_attention : Nil
-      activation = @connection.activation || return
-      # without the serial of an input, the token cannot take the focus
-      token = activation.get_activation_token
-      token.set_surface(@surface)
-      token.on_event do |opcode, args|
-        if opcode == Wayland::XdgActivationTokenV1::ON_DONE
-          token.destroy
-          name = Wayland.string(args, 0)
-          @connection.activation.try &.activate(name, @surface) if name && !@closed
-        end
-      end
-      token.commit
+      native.request_attention
       @connection.flush
     end
 
@@ -192,22 +158,7 @@ module Fenestra
     # The block runs from `#each_event` or `#wait_events`, on the thread that
     # handles the surface's events.
     def request_activation_token(&block : String? ->) : Nil
-      unless activation = @connection.activation
-        block.call(nil)
-        return
-      end
-      token = activation.get_activation_token
-      if seat = @connection.seat
-        token.set_serial(@connection.serial, seat)
-      end
-      token.set_surface(@surface)
-      token.on_event do |opcode, args|
-        if opcode == Wayland::XdgActivationTokenV1::ON_DONE
-          token.destroy
-          block.call(Wayland.string(args, 0))
-        end
-      end
-      token.commit
+      native.activation_token(&block)
       @connection.flush
     end
 
@@ -229,23 +180,16 @@ module Fenestra
       @closed = true
       @owner.try &.disown(self)
       @connection.remove(self)
-      release_constraint
-      @frame_callback.try &.destroy
       destroy_gl
+      destroy_role
+      @native.try &.close
       @shm_buffers.each &.destroy
       @shm_buffers.clear
-      @cursor_image.try &.[0].destroy
-      @blur_effect.try &.destroy
-      @kde_blur.try &.release
-      @fractional_scale.try &.destroy
-      @viewport.try &.destroy
-      destroy_role
-      @surface.destroy
       @connection.flush
     end
 
-    # Destroys the role objects of the surface; `#close` calls it before
-    # destroying the `wl_surface`.
+    # Destroys what the surface's role holds besides the window; `#close`
+    # calls it before closing the window.
     protected abstract def destroy_role : Nil
 
     protected def adopt(child : Surface) : Nil
@@ -256,18 +200,34 @@ module Fenestra
       @children.delete(child)
     end
 
-    private def surface_event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::WlSurface::ON_ENTER
-        if (output = @connection.output(args[0].o)) && !@outputs.includes?(output)
-          @outputs << output
-        end
-      when Wayland::WlSurface::ON_LEAVE
-        if output = @connection.output(args[0].o)
-          @outputs.delete(output)
-        end
-      when Wayland::WlSurface::ON_PREFERRED_BUFFER_SCALE
-        rescale(args[0].i.to_f) if @fractional_scale.nil?
+    @pointer_locked = false
+    # Whether something was drawn since the last `FrameEvent`: wayland also
+    # reports frames that only answer a configure.
+    @drawn = false
+
+    # Handles what happens to the surface itself; input goes to the
+    # connection.
+    protected def surface_event(event : Wayland::Window::Event::Any) : Nil
+      case event
+      when Wayland::Window::Event::Resized
+        resized_now if configure_size(event.width, event.height)
+      when Wayland::Window::Event::ScaleChanged
+        rescale(event.scale)
+      when Wayland::Window::Event::FrameShown
+        @events << FrameEvent.new(event.time) if @drawn
+        @drawn = false
+      when Wayland::Window::Event::OutputsChanged
+        @outputs = native.outputs.compact_map { |output| @connection.output(output) }
+      when Wayland::Window::Event::Dismissed
+        close_requested
+      when Wayland::Window::Event::PointerModeChanged
+        locked = event.mode.locked?
+        push(PointerLockEvent.new(locked)) if locked != @pointer_locked
+        @pointer_locked = locked
+      when Wayland::Window::Event::StatesChanged, Wayland::Window::Event::CapabilitiesChanged,
+           Wayland::Window::Event::DecorationChanged
+      else
+        @connection.input(self, event)
       end
     end
 
@@ -466,40 +426,12 @@ module Fenestra
     private def rescale(scale : Float64) : Nil
       return if scale <= 0 || scale == @scale
       @scale = scale
-      @buffer_scale = scale.round.to_i.clamp(1, 16) if @viewport.nil?
-      @connection.apply_cursor(self)
       resized_now if @configured
     end
 
     private def resized_now : Nil
-      @blur_effect.try { |effect| blur_region(effect) }
-      if gl = @gl
-        gl.resize(pixel_width, pixel_height)
-        place_buffer
-      end
+      @gl.try &.resize(pixel_width, pixel_height)
       @events << ResizeEvent.new(@width, @height, pixel_width, pixel_height, @scale)
-    end
-
-    # Sets how a buffer of the surface's pixel size maps to its logical size.
-    private def place_buffer : Nil
-      if viewport = @viewport
-        viewport.set_destination(@width, @height)
-      else
-        @surface.set_buffer_scale(@buffer_scale)
-      end
-    end
-
-    # Asks for a `FrameEvent` when the compositor wants the next frame.
-    private def request_frame : Nil
-      return if @frame_callback
-      callback = @surface.frame
-      callback.on_event do |opcode, args|
-        if opcode == Wayland::WlCallback::ON_DONE
-          @frame_callback = nil
-          @events << FrameEvent.new(args[0].u)
-        end
-      end
-      @frame_callback = callback
     end
 
     # Drawing.
@@ -518,15 +450,11 @@ module Fenestra
           b.destroy if stale
           stale
         end
-        buffer = ShmBuffer.new(@connection.shm, width, height)
+        buffer = ShmBuffer.new(@connection.app.shm, @connection.app.handle, width, height)
         @shm_buffers << buffer
       end
       buffer.write(rgba)
-      place_buffer
-      @surface.attach(buffer.buffer, 0, 0)
-      @surface.damage_buffer(0, 0, width, height)
-      request_frame
-      @surface.commit
+      shown(buffer, native.present(buffer.buffer))
       @connection.flush
       capture.shown(buffer, width, height) { rgba.dup }
     end
@@ -545,11 +473,7 @@ module Fenestra
       raise Error.new("present on a surface with an OpenGL context") if @gl
       return on_release.call if @unmapped
       wl_buffer = buffer.wl_buffer(@connection, &on_release)
-      place_buffer
-      @surface.attach(wl_buffer, 0, 0)
-      @surface.damage_buffer(0, 0, buffer.width, buffer.height)
-      request_frame
-      @surface.commit
+      shown(buffer, native.present(wl_buffer))
       @connection.flush
       capture.shown(buffer, buffer.width, buffer.height) { @connection.egl.read(buffer) }
     end
@@ -564,9 +488,8 @@ module Fenestra
     def create_gl_context(hints : GLHints = GLHints.new) : Nil
       raise Error.new("The surface already has an OpenGL context") if @gl
       raise Error.new("A surface with OpenGL cannot also blit or present") unless @shm_buffers.empty?
-      gl = GLContext.new(@connection.egl, @surface, pixel_width, pixel_height, hints)
+      gl = GLContext.new(@connection.egl, native.surface_ptr, pixel_width, pixel_height, hints)
       @gl = gl
-      place_buffer
       gl.make_current
     end
 
@@ -580,8 +503,13 @@ module Fenestra
       return if @unmapped
       gl = self.gl
       capture.shown(nil, pixel_width, pixel_height) { gl.read(pixel_width, pixel_height) }
-      request_frame
-      gl.swap
+      @drawn = true
+      native.present { gl.swap }
+    end
+
+    # Notes that *buffer* was *presented*, or takes it back when it was not.
+    private def shown(buffer : ShmBuffer | Dmabuf, presented : Bool) : Nil
+      presented ? (@drawn = true) : buffer.release
     end
 
     # Sets how many compositor frames `#swap_buffers` waits for; 0 does
@@ -606,10 +534,8 @@ module Fenestra
     # Sets the pointer's shape over the surface.
     def cursor=(cursor : Cursor) : Cursor
       @cursor = cursor
-      @cursor_image.try &.[0].destroy
       @cursor_image = nil
-      @connection.apply_cursor(self)
-      @connection.flush
+      apply_cursor
       cursor
     end
 
@@ -618,20 +544,34 @@ module Fenestra
     # *hot_x*, *hot_y*.
     def cursor_image(rgba : Bytes, width : Int32, height : Int32, hot_x : Int32 = 0, hot_y : Int32 = 0) : Nil
       raise ArgumentError.new("Expected #{width * height * 4} bytes, got #{rgba.size}") if rgba.size != width * height * 4
-      buffer = ShmBuffer.new(@connection.shm, width, height)
-      buffer.write(rgba)
-      @cursor_image.try &.[0].destroy
-      @cursor_image = {buffer, hot_x, hot_y}
-      @connection.apply_cursor(self)
-      @connection.flush
+      argb = Slice(UInt32).new(width * height)
+      Pixels.to_argb(rgba, argb.to_unsafe.as(UInt8*))
+      @cursor_image = Wayland::Window::CursorImage.new(width, height, hotspot_x: hot_x, hotspot_y: hot_y) do |canvas|
+        columns = canvas.pixel_width
+        rows = canvas.pixel_height
+        pixels = canvas.pixels
+        rows.times do |y|
+          from = y * height // rows * width
+          to = y * columns
+          columns.times { |x| pixels[to + x] = argb[from + x * width // columns] }
+        end
+      end
+      apply_cursor
     end
 
     # Shows or hides the pointer over the surface.
     def cursor_visible=(visible : Bool) : Bool
       @cursor_visible = visible
-      @connection.apply_cursor(self)
-      @connection.flush
+      apply_cursor
       visible
+    end
+
+    private def apply_cursor : Nil
+      native.cursor = if @cursor_visible
+                        # fenestra counts the shapes from 0, the protocol from 1
+                        @cursor_image || Wayland::Window::Cursor.new(@cursor.value.to_u32 + 1)
+                      end
+      @connection.flush
     end
 
     # Locks the pointer in place while it is over the focused surface;
@@ -640,8 +580,7 @@ module Fenestra
     def pointer_lock=(lock : Bool) : Bool
       @pointer_lock = lock
       @pointer_confine = false if lock
-      @connection.constrain(self)
-      @connection.flush
+      apply_pointer_mode
       lock
     end
 
@@ -649,26 +588,25 @@ module Fenestra
     def pointer_confine=(confine : Bool) : Bool
       @pointer_confine = confine
       @pointer_lock = false if confine
-      @connection.constrain(self)
-      @connection.flush
+      apply_pointer_mode
       confine
+    end
+
+    private def apply_pointer_mode : Nil
+      native.pointer_mode = if @pointer_lock
+                              Wayland::Window::PointerMode::Locked
+                            elsif @pointer_confine
+                              Wayland::Window::PointerMode::Confined
+                            else
+                              Wayland::Window::PointerMode::Free
+                            end
+      @connection.flush
     end
 
     # Sends `RelativeMotionEvent`s, the pointer's unclipped movement, along
     # with `MouseMotionEvent`s.
     def relative_motion=(relative : Bool) : Bool
       @relative_motion = relative
-      @connection.constrain(self)
-      relative
-    end
-
-    protected def constraint=(constraint : Wayland::ZwpLockedPointerV1 | Wayland::ZwpConfinedPointerV1) : Nil
-      @constraint = constraint
-    end
-
-    protected def release_constraint : Nil
-      @constraint.try &.destroy
-      @constraint = nil
     end
 
     # Text input.

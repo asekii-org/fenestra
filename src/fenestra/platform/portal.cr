@@ -253,8 +253,8 @@ module Fenestra
     end
 
     private def poll(events : Int16, ms : Int32) : Bool
-      fds = LibSys::PollFd.new(fd: @fd, events: events)
-      LibSys.poll(pointerof(fds), 1, ms) > 0
+      fds = LibC::WaylandPollFd.new(fd: @fd, events: events)
+      LibC.poll(pointerof(fds), 1, ms) > 0
     end
 
     # :nodoc:

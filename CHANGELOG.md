@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- build on wayland's window layer
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
@@ -13,4 +19,3 @@ All notable changes to this project are documented in this file.
 ### Added
 
 - share clipboard data of any type and resize windows
-
