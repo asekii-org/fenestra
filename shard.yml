@@ -24,7 +24,7 @@ dependencies:
 development_dependencies:
   poltergeist:
     github: asekii-org/poltergeist
-    version: "~> 0.1"
+    version: "~> 0.8"
 
 libraries:
   wayland-client: ">= 1.22"
