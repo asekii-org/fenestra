@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.5.1] - 2026-12-26
+
+### Fixed
+
+- surface: keep content until the next frame is drawn
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

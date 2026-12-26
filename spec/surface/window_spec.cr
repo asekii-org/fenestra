@@ -21,6 +21,14 @@ private def with_window(&)
   end
 end
 
+# Fills *window* with opaque red.
+private def fill_red(window : Window) : Nil
+  width, height = window.pixel_width, window.pixel_height
+  pixels = Bytes.new(width * height * 4) { |i| i % 4 == 0 || i % 4 == 3 ? 255_u8 : 0_u8 }
+  window.blit(pixels, width, height)
+  settle(window, 200)
+end
+
 describe Window do
   it "fills the tiled output and reports focus" do
     with_window do |window, _|
@@ -28,6 +36,29 @@ describe Window do
       window.height.should eq 600
       window.focused?.should be_true
       window.activated?.should be_true
+    end
+  end
+
+  it "keeps its content when only its states change" do
+    with_window do |window, session|
+      fill_red(window)
+      session.screenshot[400, 300].to_a.first(3).should eq [255, 0, 0]
+      session.command("fullscreen enable")
+      events = settle(window, 400)
+      events.any?(ResizeEvent).should be_false
+      session.screenshot[400, 300].to_a.first(3).should eq [255, 0, 0]
+    end
+  end
+
+  it "keeps its content after a resize until the next frame" do
+    with_window do |window, session|
+      fill_red(window)
+      session.command("floating enable, resize set 500 400, move position 0 0")
+      settle(window, 500).any?(ResizeEvent).should be_true
+      session.screenshot[200, 150].to_a.first(3).should eq [255, 0, 0]
+      fill_red(window)
+      {window.width, window.height}.should eq({500, 400})
+      session.screenshot[490, 390].to_a.first(3).should eq [255, 0, 0]
     end
   end
 
