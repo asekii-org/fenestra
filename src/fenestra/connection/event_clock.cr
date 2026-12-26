@@ -17,7 +17,9 @@ module Fenestra
         if os = @os_ms
           os += (ms &- @os_raw).to_i32!
         else
-          os = ms.to_i64
+          # Events without a time may have come first, on a clock ahead of the
+          # system's: go on from there, or time would stand still.
+          os = Math.max(ms.to_i64, @ms)
         end
         @os_ms = os
         @os_raw = ms
