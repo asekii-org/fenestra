@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.5.2] - 2026-12-27
+
+### Fixed
+
+- accept gfxutil 0.2
+
 ## [0.5.1] - 2026-12-26
 
 ### Fixed
