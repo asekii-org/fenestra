@@ -26,6 +26,17 @@ private def fill(surface : Surface) : Nil
   surface.blit(Bytes.new(surface.pixel_width * surface.pixel_height * 4, 255_u8), surface.pixel_width, surface.pixel_height)
 end
 
+# Clicks (*x*, *y*) once sway has the window on screen: entering it from
+# outside its buffer gives a fresh `MouseEnterEvent`.
+private def click_on(window : Window, x : Int32, y : Int32) : Nil
+  pointer = SURFACES_NESTED.not_nil!.pointer
+  pointer.move_to(700, 500)
+  pointer.move_to(x, y)
+  next_event(window, MouseEnterEvent)
+  pointer.click
+  next_event(window, MousePressEvent)
+end
+
 describe Output do
   it "lists the screens with their mode" do
     next pending!("sway is not installed") unless SURFACES_NESTED
@@ -73,6 +84,23 @@ describe Window do
         dialog.modal?.should be_true
         dialog.width.should be > 0
       ensure
+        dialog.close
+      end
+    end
+  end
+
+  it "opens a modal dialog with .dialog" do
+    with_parent do |window|
+      dialog = Window.dialog(window, "dialog", 200, 100)
+      other = Window.dialog(window, "other", 200, 100, modal: false)
+      begin
+        dialog.parent.should be window
+        dialog.title.should eq "dialog"
+        dialog.modal?.should be_true
+        other.parent.should be window
+        other.modal?.should be_false
+      ensure
+        other.close
         dialog.close
       end
     end
@@ -128,6 +156,38 @@ describe Popup do
       end
       popup = Popup.new(window, 100, 100, anchor_rect: {10, window.height - 10, 1, 1})
       (popup.y + popup.height).should be <= window.height
+    end
+  end
+end
+
+describe "Popup presets" do
+  it "opens a menu that a click on the parent dismisses" do
+    with_parent do |window|
+      click_on(window, 100, 100)
+      menu = Popup.menu(window, 100, 50, at: {10, 20, 30, 10})
+      fill(menu)
+      {menu.x, menu.y}.should eq({10, 30})
+      submenu = Popup.menu(menu, 40, 40, at: {0, 10, 100, 10}, anchor: :top_right)
+      {submenu.x, submenu.y}.should eq({100, 10})
+      submenu.close
+      settle(menu)
+      menu.should_close?.should be_false
+      pointer = SURFACES_NESTED.not_nil!.pointer
+      pointer.move_to(300, 250)
+      pointer.click
+      next_event(menu, CloseEvent)
+    end
+  end
+
+  it "opens a tooltip that a click on the parent leaves open" do
+    with_parent do |window|
+      tip = Popup.tooltip(window, 100, 20, at: {10, 20, 30, 10}, offset: {0, 4})
+      fill(tip)
+      {tip.x, tip.y}.should eq({10, 34})
+      settle(tip)
+      click_on(window, 300, 250)
+      settle(tip, 200)
+      tip.should_close?.should be_false
     end
   end
 end
@@ -199,6 +259,65 @@ describe LayerSurface do
   it "needs both edges anchored for a zero size" do
     next pending!("sway is not installed") unless SURFACES_NESTED
     expect_raises(ArgumentError) { LayerSurface.new(0, 30, anchor: Edges::Top) }
+  end
+
+  it "opens a panel along an edge" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    bar = LayerSurface.panel(:top, 30)
+    # sway reserves the space once the bar has a frame.
+    fill(bar)
+    settle(bar)
+    dock = LayerSurface.panel(:left, 40, reserve: false)
+    begin
+      fill(dock)
+      {bar.width, bar.height, bar.exclusive_zone}.should eq({800, 30, 30})
+      bar.anchor.should eq Edges[Top, Left, Right]
+      # The dock starts below the space the bar reserves.
+      {dock.width, dock.height, dock.exclusive_zone}.should eq({40, 570, 0})
+      dock.anchor.should eq Edges[Left, Top, Bottom]
+    ensure
+      dock.close
+      bar.close
+    end
+  end
+
+  it "needs a single edge and a thickness for a panel" do
+    expect_raises(ArgumentError) { LayerSurface.panel(Edges[Top, Left], 30) }
+    expect_raises(ArgumentError) { LayerSurface.panel(Edges::None, 30) }
+    expect_raises(ArgumentError) { LayerSurface.panel(:top, 0) }
+  end
+
+  it "covers the whole screen with a wallpaper, under panels too" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    bar = LayerSurface.panel(:top, 30)
+    output = Fenestra.outputs.first
+    wallpaper = LayerSurface.wallpaper(output)
+    begin
+      fill(bar)
+      fill(wallpaper)
+      settle(wallpaper)
+      {wallpaper.width, wallpaper.height}.should eq({800, 600})
+      wallpaper.layer.should eq LayerSurface::Layer::Background
+      wallpaper.output.should be output
+    ensure
+      wallpaper.close
+      bar.close
+    end
+  end
+
+  it "opens an overlay" do
+    next pending!("sway is not installed") unless SURFACES_NESTED
+    overlay = LayerSurface.overlay(200, 100, keyboard: :exclusive)
+    begin
+      fill(overlay)
+      {overlay.width, overlay.height}.should eq({200, 100})
+      overlay.layer.should eq LayerSurface::Layer::Overlay
+      overlay.anchor.should eq Edges::None
+      settle(overlay)
+      overlay.focused?.should be_true
+    ensure
+      overlay.close
+    end
   end
 end
 

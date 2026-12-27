@@ -39,7 +39,8 @@ window.close
 
 All share the `Surface` base (events, drawing, input, capture, `close`):
 
-- `Window.new(title, w, h, resizable:, decorated:, app_id:, parent:, modal:)`.
+- `Window.new(title, w, h, resizable:, decorated:, app_id:, parent:, modal:)`;
+  `Window.dialog(parent, title, w, h, modal: true, ...)`.
   `decorated: false`/`decorated=` asks for no title bar or border;
   `decorated?` is the compositor's answer (sway honors it only for floating
   windows; GNOME never decorates). Undecorated windows draw their own and
@@ -48,12 +49,17 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   `export_handle`/`parent_handle=` for cross-process parents; `icon=`,
   `icon(rgba, size)`, `tag(tag, description)`.
 - `Popup.new(parent, w, h, anchor_rect:, anchor:, gravity:, adjust:,
-  offset:, grab:)`; parent is `Window`, `Popup` or `LayerSurface`. Position
-  in `x`/`y` after `new`. Dismissal by the compositor gives `CloseEvent`;
+  offset:, grab:)`; `Popup.menu(parent, w, h, at:)` grabs,
+  `Popup.tooltip(parent, w, h, at:)` does not; parent is `Window`, `Popup`
+  or `LayerSurface`. sway sends a grabbing popup no keyboard focus: keys
+  stay on the parent. Position in `x`/`y` after `new`. Dismissal by the compositor gives `CloseEvent`;
   call `close`. `reposition` raises `Error` on xdg_wm_base < 3.
 - `LayerSurface.new(w, h, layer:, anchor: Edges, exclusive_zone:, margin:,
   keyboard:, output:, namespace:)`; `supported?` first (`Error` otherwise).
   Size 0 needs both opposite edges anchored (`ArgumentError`).
+  Presets: `panel(edge, thickness, reserve: true)` (one edge only),
+  `wallpaper(output)`, `overlay(w, h)`. Several edges are
+  `Edges[Top, Left]`; symbols do not combine with `|`.
   `hide` attaches no buffer (unmaps; `blit`, `present` and
   `swap_buffers` then do nothing, `@unmapped` in `Surface`), `show`
   commits again and waits for the configure (`ResizeEvent` follows);

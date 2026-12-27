@@ -63,6 +63,17 @@ capture; the sections below apply to each.
 are the screens it shows on. `Edges` (`Top`, `Bottom`, `Left`, `Right`)
 names sides of a window or screen.
 
+Constructors for the common uses fill in the options; `new` takes them all:
+
+```crystal
+Fenestra::Window.dialog(window, "Confirm", 300, 150)      # modal, above its parent
+Fenestra::Popup.menu(window, 160, 200, at: {x, y, 1, 1})  # closed by a click elsewhere
+Fenestra::Popup.tooltip(window, 120, 24, at: {x, y, w, h})
+Fenestra::LayerSurface.panel(:top, 32)                    # keeps its space free of windows
+Fenestra::LayerSurface.wallpaper(output)
+Fenestra::LayerSurface.overlay(400, 200)                  # centered above all windows
+```
+
 Closing a surface closes the popups and subsurfaces on it first.
 
 ### Events
@@ -201,7 +212,8 @@ for another program, nil when unsupported), `close_requested`, `close`.
   nothing), `capabilities` (`Window::Capabilities`: `WindowMenu`,
   `Maximize`, `Fullscreen`, `Minimize` the compositor offers), `bounds`
   (largest useful size, or nil).
-- Dialogs: `parent:`/`parent=` stacks a window over another; `modal:`/
+- Dialogs: `Window.dialog(parent, title, w, h)` opens a modal one.
+  `parent:`/`parent=` stacks a window over another; `modal:`/
   `modal=` blocks input to the parent. `export_handle` returns a string
   another program passes to `parent_handle=` to parent its window across
   processes (nil when unsupported).
@@ -212,8 +224,13 @@ for another program, nil when unsupported), `close_requested`, `close`.
 ### Popups
 
 ```crystal
-menu = Fenestra::Popup.new(window, 160, 200, anchor_rect: {x, y, 1, 1}, grab: true)
+menu = Fenestra::Popup.menu(window, 160, 200, at: {x, y, 1, 1})
+submenu = Fenestra::Popup.menu(menu, 160, 120, at: {0, 40, 160, 20}, anchor: :top_right)
+tip = Fenestra::Popup.tooltip(window, 120, 24, at: {x, y, w, h})
 ```
+
+`menu` grabs, `tooltip` does not; both take `anchor:`, `gravity:` and
+`offset:`, and `at:` is the `anchor_rect` of `new`.
 
 A popup sits relative to its parent (`Window`, `Popup` or `LayerSurface`):
 `anchor_rect` (`{x, y, width, height}` on the parent) and `anchor`
@@ -222,15 +239,22 @@ point; `gravity` (default `BottomRight`) the direction it extends; `offset`
 shifts it. When it would leave the screen, `adjust` (`Popup::Adjust`
 flags `SlideX`, `SlideY`, `FlipX`, `FlipY`, `ResizeX`, `ResizeY`; default
 `SlideX | SlideY | FlipY`) moves it. `x`, `y` give the position the
-compositor chose. `grab: true` (needs a recent key or button press) takes
-the keyboard and dismisses it on a click elsewhere: `CloseEvent`, then
-`close` it. `reposition(rect, width:, height:, ...)` moves an open popup.
+compositor chose. `grab: true` (needs a recent key or button press)
+dismisses it on a click elsewhere, the parent included: `CloseEvent`, then
+`close` it. Keys may still go to the parent (sway), so handle them on both. `reposition(rect, width:, height:, ...)` moves an open popup.
 
 ### Layer surfaces
 
 ```crystal
-bar = Fenestra::LayerSurface.new(0, 32, anchor: :top | :left | :right, exclusive_zone: 32, namespace: "panel")
+bar = Fenestra::LayerSurface.panel(:top, 32)
+wallpaper = Fenestra::LayerSurface.wallpaper(output)
+launcher = Fenestra::LayerSurface.overlay(400, 200, keyboard: :exclusive)
+corner = Fenestra::LayerSurface.new(200, 80, anchor: Fenestra::Edges[Top, Right])
 ```
+
+`panel` stretches along one edge and keeps its space free of windows unless
+`reserve: false`; `wallpaper` covers a screen behind all windows; `overlay`
+sits above them, centered unless given an `anchor:`.
 
 Needs a compositor with layer shell (KDE Plasma, sway, Hyprland, niri; not
 GNOME): check `LayerSurface.supported?`. Options and setters: `layer`
