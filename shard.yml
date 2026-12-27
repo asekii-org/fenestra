@@ -1,5 +1,5 @@
 name: fenestra
-version: 0.6.0
+version: 0.6.1
 
 authors:
   - shpeckman
@@ -15,7 +15,7 @@ license: MIT
 
 dependencies:
   wayland:
-    github: asekii-org/wayland
+    github: shpeckman/wayland
     version: "~> 0.9"
   gfxutil:
     github: asekii-org/gfxutil
