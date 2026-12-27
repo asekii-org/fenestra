@@ -92,6 +92,20 @@ module Fenestra
     @min_size = {0, 0}
     @max_size = {0, 0}
 
+    # Opens a dialog of *parent*, shown above it.
+    #
+    # A *modal* dialog blocks input to the parent, on compositors with
+    # dialog support. The other options are those of `.new`. Raises `Error`
+    # when *parent* is closed.
+    #
+    # ```
+    # dialog = Fenestra::Window.dialog(window, "Confirm", 300, 150)
+    # ```
+    def self.dialog(parent : Window, title : String, width : Int32, height : Int32, *, modal : Bool = true,
+                    resizable : Bool = true, decorated : Bool = true, app_id : String? = nil) : self
+      new(title, width, height, resizable: resizable, decorated: decorated, app_id: app_id, parent: parent, modal: modal)
+    end
+
     # Opens a window titled *title*, *width* x *height* logical pixels.
     #
     # *app_id* names the program to the desktop, which matches it to a

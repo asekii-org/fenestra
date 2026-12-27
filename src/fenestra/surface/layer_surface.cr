@@ -9,8 +9,11 @@ module Fenestra
   # niri, and others; not GNOME): check `.supported?` first.
   #
   # ```
-  # bar = Fenestra::LayerSurface.new(0, 32, anchor: :top | :left | :right, exclusive_zone: 32)
+  # bar = Fenestra::LayerSurface.panel(:top, 32)
   # ```
+  #
+  # `.panel`, `.wallpaper` and `.overlay` open the common kinds; `.new` takes
+  # every option.
   #
   # A size of 0 along an axis anchored to both of its edges stretches the
   # surface between them; the `ResizeEvent` after creation tells the size
@@ -40,6 +43,50 @@ module Fenestra
     # Returns true when the compositor supports layer surfaces.
     def self.supported? : Bool
       !Connection.instance.app.layer_shell.nil?
+    end
+
+    # Opens a panel along one *edge* of the screen, as long as that edge and
+    # *thickness* logical pixels deep.
+    #
+    # A *reserve* panel keeps its space free of windows; otherwise windows
+    # can lie under it. Raises `ArgumentError` unless *edge* is a single edge
+    # and *thickness* is positive, and `Error` when the compositor does not
+    # support layer surfaces.
+    #
+    # ```
+    # bar = Fenestra::LayerSurface.panel(:top, 32)
+    # dock = Fenestra::LayerSurface.panel(:left, 64, reserve: false, keyboard: :on_demand)
+    # ```
+    def self.panel(edge : Edges, thickness : Int32, *, reserve : Bool = true, layer : Layer = Layer::Top,
+                   margin : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}, keyboard : Keyboard = Keyboard::None,
+                   output : Output? = nil, namespace : String = "panel") : self
+      raise ArgumentError.new("Panel thickness must be positive, got #{thickness}") unless thickness > 0
+      width, height, across = case edge
+                              when Edges::Top, Edges::Bottom then {0, thickness, Edges::Left | Edges::Right}
+                              when Edges::Left, Edges::Right then {thickness, 0, Edges::Top | Edges::Bottom}
+                              else                                raise ArgumentError.new("A panel needs a single edge, got #{edge}")
+                              end
+      new(width, height, layer: layer, anchor: edge | across, exclusive_zone: reserve ? thickness : 0,
+        margin: margin, keyboard: keyboard, output: output, namespace: namespace)
+    end
+
+    # Opens a wallpaper: a surface behind all windows that covers the whole
+    # of *output*, or of the screen the compositor picks when nil. Raises
+    # `Error` when the compositor does not support layer surfaces.
+    def self.wallpaper(output : Output? = nil, *, namespace : String = "wallpaper") : self
+      new(0, 0, layer: Layer::Background, anchor: Edges::All, exclusive_zone: -1, output: output, namespace: namespace)
+    end
+
+    # Opens a surface *width* x *height* logical pixels above all windows,
+    # such as a launcher, a notification or an on-screen display.
+    #
+    # It is centered, or stuck to the edges *anchor* names. Raises `Error`
+    # when the compositor does not support layer surfaces.
+    def self.overlay(width : Int32, height : Int32, *, anchor : Edges = Edges::None,
+                     margin : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}, keyboard : Keyboard = Keyboard::None,
+                     output : Output? = nil, namespace : String = "overlay") : self
+      new(width, height, layer: Layer::Overlay, anchor: anchor, margin: margin, keyboard: keyboard,
+        output: output, namespace: namespace)
     end
 
     getter layer : Layer

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.6.0] - 2026-12-27
+
+### Added
+
+- add presets for common surface kinds
+
 ## [0.5.2] - 2026-12-27
 
 ### Fixed

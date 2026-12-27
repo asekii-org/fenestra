@@ -12,8 +12,11 @@ module Fenestra
   # true and a `CloseEvent` comes; the program then calls `#close`.
   #
   # ```
-  # menu = Fenestra::Popup.new(window, 160, 200, anchor_rect: {x, y, 1, 1}, grab: true)
+  # menu = Fenestra::Popup.menu(window, 160, 200, at: {x, y, 1, 1})
+  # tip = Fenestra::Popup.tooltip(window, 120, 24, at: {x, y, width, height})
   # ```
+  #
+  # `.new` takes every option.
   #
   # Closing the parent closes its popups first.
   class Popup < Surface
@@ -98,13 +101,40 @@ module Fenestra
       @placement.offset
     end
 
+    # Opens a menu *width* x *height* logical pixels on *parent*, below the
+    # rectangle *at* (`{x, y, width, height}` on the parent).
+    #
+    # A click elsewhere, *parent* included, dismisses it; open it from the
+    # key or mouse press that asks for it. Some compositors keep sending
+    # keys to *parent*, so handle them on both. *anchor*, *gravity* and
+    # *offset* place it as in `.new`; a submenu opens beside its entry with
+    # `anchor: :top_right`. Raises `Error` when *parent* is closed.
+    def self.menu(parent : Window | Popup | LayerSurface, width : Int32, height : Int32, *,
+                  at : {Int32, Int32, Int32, Int32}, anchor : Anchor = Anchor::BottomLeft,
+                  gravity : Anchor = Anchor::BottomRight, offset : {Int32, Int32} = {0, 0}) : self
+      new(parent, width, height, anchor_rect: at, anchor: anchor, gravity: gravity, offset: offset, grab: true)
+    end
+
+    # Opens a tooltip *width* x *height* logical pixels on *parent*, below
+    # the rectangle *at* (`{x, y, width, height}` on the parent).
+    #
+    # It leaves the keyboard where it is, and a click on *parent* does not
+    # dismiss it. *anchor*, *gravity* and *offset* place it as in `.new`.
+    # Raises `Error` when *parent* is closed.
+    def self.tooltip(parent : Window | Popup | LayerSurface, width : Int32, height : Int32, *,
+                     at : {Int32, Int32, Int32, Int32}, anchor : Anchor = Anchor::BottomLeft,
+                     gravity : Anchor = Anchor::BottomRight, offset : {Int32, Int32} = {0, 0}) : self
+      new(parent, width, height, anchor_rect: at, anchor: anchor, gravity: gravity, offset: offset)
+    end
+
     # Opens a popup *width* x *height* logical pixels on *parent*.
     #
     # The popup's *anchor* point of *anchor_rect* (`{x, y, width, height}`
     # on the parent) plus *offset* is where it starts, growing toward
-    # *gravity*. A *grab* popup takes the keyboard and is dismissed by a
-    # click elsewhere; open it from the key or mouse press that asks for it.
-    # Raises `Error` when *parent* is closed.
+    # *gravity*. A *grab* popup is dismissed by a click elsewhere, *parent*
+    # included; open it from the key or mouse press that asks for it. Some
+    # compositors keep sending keys to *parent* meanwhile. Raises `Error`
+    # when *parent* is closed.
     def initialize(@parent : Window | Popup | LayerSurface, width : Int32, height : Int32, *,
                    anchor_rect : {Int32, Int32, Int32, Int32} = {0, 0, 1, 1}, anchor : Anchor = Anchor::BottomLeft,
                    gravity : Anchor = Anchor::BottomRight, adjust : Adjust = Adjust::SlideX | Adjust::SlideY | Adjust::FlipY,
