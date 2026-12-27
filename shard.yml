@@ -1,5 +1,5 @@
 name: fenestra
-version: 0.6.3
+version: 0.6.4
 
 authors:
   - shpeckman
@@ -9,17 +9,17 @@ description: |
   full keyboard and mouse input, input methods, clipboard, drag and drop,
   cursors, pointer locking, and screenshots and GIF recordings.
 
-crystal: ">= 1.22.0"
+crystal: ">= 1.22.3"
 
 license: MIT
 
 dependencies:
   wayland:
     gitlab: shpeckman/wayland
-    version: "~> 0.9"
+    version: ">= 0.9.1, < 0.11"
   windowutil:
     github: asekii-org/windowutil
-    version: "~> 0.1"
+    version: "~> 0.1.1"
   gfxutil:
     github: asekii-org/gfxutil
     version: ">= 0.1.3, < 0.3.0"
