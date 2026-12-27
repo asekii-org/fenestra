@@ -27,7 +27,7 @@ module Fenestra
         @focus = nil if @focus.same?(window)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::PointerEntered) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::PointerEntered) : Nil
         @focus = window
         @x = event.x
         @y = event.y
@@ -35,7 +35,7 @@ module Fenestra
         window.push(MouseEnterEvent.new(@clock.next_serial, @x, @y, @buttons, mods, @clock.now))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::PointerLeft) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::PointerLeft) : Nil
         return unless @focus.same?(window)
         @scroll.cancel(@clock.now) { |*scroll| push_scroll(window, *scroll) }
         # The pointer was taken away with buttons held: release them.
@@ -49,7 +49,7 @@ module Fenestra
         @focus = nil
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::PointerMoved) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::PointerMoved) : Nil
         time = @clock.at(event.time)
         return if !@focus.same?(window) || (event.x == @x && event.y == @y)
         @x = event.x
@@ -57,7 +57,7 @@ module Fenestra
         window.push(MouseMotionEvent.new(@clock.next_serial, @x, @y, @buttons, mods, time))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::ButtonPressed) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::ButtonPressed) : Nil
         time = @clock.at(event.time)
         return unless @focus.same?(window) && (button = button(event.button))
         return if @buttons.includes?(button)
@@ -67,7 +67,7 @@ module Fenestra
         window.push(MousePressEvent.new(@clock.next_serial, @x, @y, @buttons, mods, time, button, @counts[index]))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::ButtonReleased) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::ButtonReleased) : Nil
         time = @clock.at(event.time)
         return unless @focus.same?(window) && (button = button(event.button))
         return unless @buttons.includes?(button)
@@ -75,13 +75,13 @@ module Fenestra
         window.push(MouseReleaseEvent.new(@clock.next_serial, @x, @y, @buttons, mods, time, button, @counts[button.value - 1]))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::Scrolled) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::Scrolled) : Nil
         time = @clock.at(event.time)
         return unless @focus.same?(window)
         @scroll.event(event, time) { |*scroll| push_scroll(window, *scroll) }
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::RelativeMotion) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::RelativeMotion) : Nil
         return unless window.relative_motion? || window.pointer_lock?
         window.push(RelativeMotionEvent.new(event.dx, event.dy, event.raw_dx, event.raw_dy))
       end
@@ -98,7 +98,7 @@ module Fenestra
 
       # Returns the button of a Linux button code from BTN_LEFT on, as kitty
       # numbers them.
-      private def button(code : Wayland::Window::MouseButton) : MouseButton?
+      private def button(code : WindowUtil::Window::MouseButton) : MouseButton?
         case code.value
         when 0x110 then MouseButton::Left
         when 0x111 then MouseButton::Right

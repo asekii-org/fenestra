@@ -10,7 +10,7 @@ module Fenestra
       @own = {} of String => Bytes
 
       # *clipboard* returns wayland's side of the selection, nil without a seat.
-      def initialize(@connection : Connection, @clipboard : -> Wayland::Window::Clipboard?)
+      def initialize(@connection : Connection, @clipboard : -> WindowUtil::Window::Clipboard?)
       end
 
       def supported? : Bool
@@ -44,14 +44,14 @@ module Fenestra
 
       def offer(data : Hash(String, Bytes)) : Nil
         clipboard = self.clipboard || return
-        payload = Wayland::Window::Payload.new
+        payload = WindowUtil::Window::Payload.new
         data.each { |mime, bytes| payload.add(mime, bytes) }
         return unless clipboard.copy(payload)
         @own = data.dup
         @connection.flush
       end
 
-      private def clipboard : Wayland::Window::Clipboard?
+      private def clipboard : WindowUtil::Window::Clipboard?
         @clipboard.call.try { |clipboard| clipboard if clipboard.supported? }
       end
     end

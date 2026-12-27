@@ -1,5 +1,5 @@
 require "uri"
-require "wayland/window"
+require "windowutil"
 require "./event_clock"
 require "./scroll_frame"
 require "./pointer_input"
@@ -24,7 +24,7 @@ module Fenestra
     end
 
     # :nodoc:
-    getter app : Wayland::Window::App
+    getter app : WindowUtil::Window::App
     # :nodoc:
     getter dmabuf : Wayland::Protocol::ZwpLinuxDmabufV1?
     # :nodoc:
@@ -64,22 +64,22 @@ module Fenestra
       @drags = Drags.new
       @pointer = PointerInput.new(self)
       @text_input = TextInput.new(self)
-      @clipboard = Selection.new(self, -> { @app.seats.first?.try(&.clipboard).as(Wayland::Window::Clipboard?) })
-      @primary = Selection.new(self, -> { @app.seats.first?.try(&.primary_selection).as(Wayland::Window::Clipboard?) })
+      @clipboard = Selection.new(self, -> { @app.seats.first?.try(&.clipboard).as(WindowUtil::Window::Clipboard?) })
+      @primary = Selection.new(self, -> { @app.seats.first?.try(&.primary_selection).as(WindowUtil::Window::Clipboard?) })
 
       @app.watch(@wake_fd) { drain_wakes }
       roundtrip
     end
 
-    protected def self.open_app : Wayland::Window::App
-      Wayland::Window::App.new(tablets: false)
+    protected def self.open_app : WindowUtil::Window::App
+      WindowUtil::Window::App.new(tablets: false)
     rescue Wayland::ConnectError
       raise Error.new("Cannot connect to a Wayland compositor (is WAYLAND_DISPLAY set?)")
-    rescue error : Wayland::Window::MissingProtocol
+    rescue error : WindowUtil::Window::MissingProtocol
       raise Error.new(missing(error))
     end
 
-    private def self.missing(error : Wayland::Window::MissingProtocol) : String
+    private def self.missing(error : WindowUtil::Window::MissingProtocol) : String
       case error.interface_name
       when "wl_compositor"
         if error.message.try(&.includes?(": "))
@@ -159,7 +159,7 @@ module Fenestra
     # Calls *block* from `#pump` whenever *fd* is ready.
     def watch(fd : Int32, ready : Ready, block : Ready ->) : Nil
       @watches[fd] = block
-      @app.watch(fd, Wayland::Window::Ready.new(ready.value)) do |state|
+      @app.watch(fd, WindowUtil::Window::Ready.new(ready.value)) do |state|
         @fired << {fd, Ready.new(state.value), block}
       end
     end
@@ -180,13 +180,13 @@ module Fenestra
     end
 
     # Passes an input event of *window* on to the part that translates it.
-    protected def input(window : Surface, event : Wayland::Window::Event::Any) : Nil
+    protected def input(window : Surface, event : WindowUtil::Window::Event::Any) : Nil
       case event
-      when Wayland::Window::Event::PointerModeChanged, Wayland::Window::Event::TextDeleted
-      when Wayland::Window::Event::Pointer  then @pointer.event(window, event)
-      when Wayland::Window::Event::Keyboard then @keyboard.event(window, event)
-      when Wayland::Window::Event::Text     then @text_input.event(window, event)
-      when Wayland::Window::Event::Drag     then @drags.event(window, event)
+      when WindowUtil::Window::Event::PointerModeChanged, WindowUtil::Window::Event::TextDeleted
+      when WindowUtil::Window::Event::Pointer  then @pointer.event(window, event)
+      when WindowUtil::Window::Event::Keyboard then @keyboard.event(window, event)
+      when WindowUtil::Window::Event::Text     then @text_input.event(window, event)
+      when WindowUtil::Window::Event::Drag     then @drags.event(window, event)
       end
     end
 
@@ -195,7 +195,7 @@ module Fenestra
     end
 
     # Returns the shared `Output` of wayland's *native* one.
-    protected def output(native : Wayland::Window::Output) : Output?
+    protected def output(native : WindowUtil::Window::Output) : Output?
       @outputs.find(&.native.same?(native))
     end
 

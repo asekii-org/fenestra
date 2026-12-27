@@ -119,7 +119,7 @@ module Fenestra
       raise Error.new("The parent window is closed") if parent.try(&.closed?)
       super(width, height)
       size = {width, height}
-      native = @connection.app.window(Wayland::Window::Role::Toplevel.new(@title, @app_id, above: parent.try(&.native)), size: size, style: style)
+      native = @connection.app.window(WindowUtil::Window::Role::Toplevel.new(@title, @app_id, above: parent.try(&.native)), size: size, style: style)
       @native = native
       native.decorated = decorated
       apply_size_limits
@@ -244,7 +244,7 @@ module Fenestra
     # a border or corner does; call it from the mouse press that starts the
     # resize.
     def start_resize(edges : Edges) : Nil
-      native.begin_resize(Wayland::Window::ResizeEdge.new(edges.value.to_u32))
+      native.begin_resize(WindowUtil::Window::ResizeEdge.new(edges.value.to_u32))
       @connection.flush
     end
 
@@ -306,7 +306,7 @@ module Fenestra
     # from its `.desktop` file when nil. Compositors without window icons
     # ignore it.
     def icon=(name : String?) : String?
-      native.icon = name.try { |name| Wayland::Window::Icon.new(name) }
+      native.icon = name.try { |name| WindowUtil::Window::Icon.new(name) }
       @connection.flush
       name
     end
@@ -319,12 +319,12 @@ module Fenestra
       if size <= 0 || rgba.size != size * size * 4
         raise ArgumentError.new("Icon needs #{size * size * 4} bytes, got #{rgba.size}")
       end
-      native.icon = Wayland::Window::Icon.new(size) do |canvas|
+      native.icon = WindowUtil::Window::Icon.new(size) do |canvas|
         size.times do |y|
           size.times do |x|
             at = (y * size + x) * 4
             color = IO::ByteFormat::BigEndian.decode(UInt32, rgba[at, 4])
-            canvas.fill_rect(x, y, 1, 1, Wayland::Window::Color.new(color))
+            canvas.fill_rect(x, y, 1, 1, WindowUtil::Window::Color.new(color))
           end
         end
       end
@@ -351,11 +351,11 @@ module Fenestra
       @exported = nil
     end
 
-    protected def surface_event(event : Wayland::Window::Event::Any) : Nil
+    protected def surface_event(event : WindowUtil::Window::Event::Any) : Nil
       case event
-      when Wayland::Window::Event::StatesChanged, Wayland::Window::Event::DecorationChanged
+      when WindowUtil::Window::Event::StatesChanged, WindowUtil::Window::Event::DecorationChanged
         sync_states if @configured
-      when Wayland::Window::Event::CapabilitiesChanged
+      when WindowUtil::Window::Event::CapabilitiesChanged
         @capabilities = Capabilities::None
         @capabilities |= Capabilities::WindowMenu if event.capabilities.window_menu?
         @capabilities |= Capabilities::Maximize if event.capabilities.maximize?

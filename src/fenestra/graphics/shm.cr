@@ -15,7 +15,7 @@ module Fenestra
     @data : Pointer(UInt8)
     @size : Int32
 
-    def initialize(shm : Wayland::Protocol::WlShm, queue : Wayland::QueueHandle(Wayland::Window::App),
+    def initialize(shm : Wayland::Protocol::WlShm, queue : Wayland::QueueHandle(WindowUtil::Window::App),
                    @width : Int32, @height : Int32)
       usage = @usage = Usage.new
       @size = @width * @height * 4

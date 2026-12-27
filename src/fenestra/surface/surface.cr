@@ -37,8 +37,8 @@ module Fenestra
     getter text_cursor = {0, 0, 1, 1}
 
     @connection : Connection
-    @native : Wayland::Window?
-    @cursor_image : Wayland::Window::CursorImage?
+    @native : WindowUtil::Window?
+    @cursor_image : WindowUtil::Window::CursorImage?
     @blur = false
     @configured = false
     # Whether a role took the surface off the screen (`LayerSurface#hide`);
@@ -67,7 +67,7 @@ module Fenestra
     end
 
     # Returns the wayland window behind the surface.
-    protected def native : Wayland::Window
+    protected def native : WindowUtil::Window
       @native || raise Error.new("The surface is not open")
     end
 
@@ -79,7 +79,7 @@ module Fenestra
 
     # Takes *native* as the surface's window, registers the surface and waits
     # for the first configure.
-    private def map(native : Wayland::Window) : Nil
+    private def map(native : WindowUtil::Window) : Nil
       @native = native
       @scale = native.scale
       native.on_event { |event| surface_event(event) unless @closed }
@@ -99,8 +99,8 @@ module Fenestra
     end
 
     # Fenestra draws no shadow and no corners of its own.
-    private def style : Wayland::Window::Style
-      Wayland::Window::Style.new(0, blur: @blur)
+    private def style : WindowUtil::Window::Style
+      WindowUtil::Window::Style.new(0, blur: @blur)
     end
 
     # Returns the width in device pixels, the size buffers for `#blit` and
@@ -210,25 +210,25 @@ module Fenestra
 
     # Handles what happens to the surface itself; input goes to the
     # connection.
-    protected def surface_event(event : Wayland::Window::Event::Any) : Nil
+    protected def surface_event(event : WindowUtil::Window::Event::Any) : Nil
       case event
-      when Wayland::Window::Event::Resized
+      when WindowUtil::Window::Event::Resized
         resized_now if configure_size(event.width, event.height)
-      when Wayland::Window::Event::ScaleChanged
+      when WindowUtil::Window::Event::ScaleChanged
         rescale(event.scale)
-      when Wayland::Window::Event::FrameShown
+      when WindowUtil::Window::Event::FrameShown
         @events << FrameEvent.new(event.time) if @drawn
         @drawn = false
-      when Wayland::Window::Event::OutputsChanged
+      when WindowUtil::Window::Event::OutputsChanged
         @outputs = native.outputs.compact_map { |output| @connection.output(output) }
-      when Wayland::Window::Event::Dismissed
+      when WindowUtil::Window::Event::Dismissed
         close_requested
-      when Wayland::Window::Event::PointerModeChanged
+      when WindowUtil::Window::Event::PointerModeChanged
         locked = event.mode.locked?
         push(PointerLockEvent.new(locked)) if locked != @pointer_locked
         @pointer_locked = locked
-      when Wayland::Window::Event::StatesChanged, Wayland::Window::Event::CapabilitiesChanged,
-           Wayland::Window::Event::DecorationChanged
+      when WindowUtil::Window::Event::StatesChanged, WindowUtil::Window::Event::CapabilitiesChanged,
+           WindowUtil::Window::Event::DecorationChanged
       else
         @connection.input(self, event)
       end
@@ -560,7 +560,7 @@ module Fenestra
       raise ArgumentError.new("Expected #{width * height * 4} bytes, got #{rgba.size}") if rgba.size != width * height * 4
       argb = Slice(UInt32).new(width * height)
       Pixels.to_argb(rgba, argb.to_unsafe.as(UInt8*))
-      @cursor_image = Wayland::Window::CursorImage.new(width, height, hotspot_x: hot_x, hotspot_y: hot_y) do |canvas|
+      @cursor_image = WindowUtil::Window::CursorImage.new(width, height, hotspot_x: hot_x, hotspot_y: hot_y) do |canvas|
         columns = canvas.pixel_width
         rows = canvas.pixel_height
         pixels = canvas.pixels
@@ -583,7 +583,7 @@ module Fenestra
     private def apply_cursor : Nil
       native.cursor = if @cursor_visible
                         # fenestra counts the shapes from 0, the protocol from 1
-                        @cursor_image || Wayland::Window::Cursor.new(@cursor.value.to_u32 + 1)
+                        @cursor_image || WindowUtil::Window::Cursor.new(@cursor.value.to_u32 + 1)
                       end
       @connection.flush
     end
@@ -608,11 +608,11 @@ module Fenestra
 
     private def apply_pointer_mode : Nil
       native.pointer_mode = if @pointer_lock
-                              Wayland::Window::PointerMode::Locked
+                              WindowUtil::Window::PointerMode::Locked
                             elsif @pointer_confine
-                              Wayland::Window::PointerMode::Confined
+                              WindowUtil::Window::PointerMode::Confined
                             else
-                              Wayland::Window::PointerMode::Free
+                              WindowUtil::Window::PointerMode::Free
                             end
       @connection.flush
     end
