@@ -15,7 +15,7 @@ license: MIT
 
 dependencies:
   wayland:
-    github: asekii-org/wayland
+    github: shpeckman/wayland
     version: "~> 0.9"
   gfxutil:
     github: asekii-org/gfxutil
