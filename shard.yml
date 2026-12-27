@@ -1,5 +1,5 @@
 name: fenestra
-version: 0.6.2
+version: 0.6.3
 
 authors:
   - shpeckman
@@ -17,6 +17,9 @@ dependencies:
   wayland:
     gitlab: shpeckman/wayland
     version: "~> 0.9"
+  windowutil:
+    github: asekii-org/windowutil
+    version: "~> 0.1"
   gfxutil:
     github: asekii-org/gfxutil
     version: ">= 0.1.3, < 0.3.0"

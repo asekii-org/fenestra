@@ -368,7 +368,7 @@ module Fenestra
     getter mime : String
     @done = false
 
-    protected def initialize(@request : Wayland::Window::ContentRequest)
+    protected def initialize(@request : WindowUtil::Window::ContentRequest)
       @mime = @request.mime_type
     end
 

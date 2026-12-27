@@ -9,10 +9,10 @@ module Fenestra
       # what it wants.
       def update(window : Surface) : Nil
         return unless @connection.app.text_inputs
-        window.native.text_input = window.text_input? ? Wayland::Window::TextInput.new(*window.text_cursor) : nil
+        window.native.text_input = window.text_input? ? WindowUtil::Window::TextInput.new(*window.text_cursor) : nil
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::PreeditChanged) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::PreeditChanged) : Nil
         if event.text.empty?
           window.push(PreeditEvent.new("", 0, 0))
         elsif selection = event.selection
@@ -22,7 +22,7 @@ module Fenestra
         end
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::TextCommitted) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::TextCommitted) : Nil
         window.push(TextEvent.new(event.text))
       end
     end

@@ -121,7 +121,7 @@ module Fenestra
         raise ArgumentError.new("A height of 0 needs the surface anchored top and bottom")
       end
       @asked = {width, height}
-      open(Wayland::Window::Role::Layer.new(level(@layer), anchors: sides(@anchor), margins: margins(@margin),
+      open(WindowUtil::Window::Role::Layer.new(level(@layer), anchors: sides(@anchor), margins: margins(@margin),
         exclusive: @exclusive_zone, keyboard: interactivity(@keyboard), namespace: namespace,
         output: @output.try(&.native)))
     end
@@ -212,20 +212,20 @@ module Fenestra
       raise ArgumentError.new("Layer surface size must not be negative, got #{width}x#{height}")
     end
 
-    private def level(layer : Layer) : Wayland::Window::Role::Layer::Level
-      Wayland::Window::Role::Layer::Level.new(layer.value.to_u32)
+    private def level(layer : Layer) : WindowUtil::Window::Role::Layer::Level
+      WindowUtil::Window::Role::Layer::Level.new(layer.value.to_u32)
     end
 
-    private def interactivity(keyboard : Keyboard) : Wayland::Window::Role::Layer::Keyboard
-      Wayland::Window::Role::Layer::Keyboard.new(keyboard.value.to_u32)
+    private def interactivity(keyboard : Keyboard) : WindowUtil::Window::Role::Layer::Keyboard
+      WindowUtil::Window::Role::Layer::Keyboard.new(keyboard.value.to_u32)
     end
 
-    private def sides(edges : Edges) : Wayland::Window::Sides
-      sides = Wayland::Window::Sides::None
-      sides |= Wayland::Window::Sides::Left if edges.left?
-      sides |= Wayland::Window::Sides::Right if edges.right?
-      sides |= Wayland::Window::Sides::Top if edges.top?
-      sides |= Wayland::Window::Sides::Bottom if edges.bottom?
+    private def sides(edges : Edges) : WindowUtil::Window::Sides
+      sides = WindowUtil::Window::Sides::None
+      sides |= WindowUtil::Window::Sides::Left if edges.left?
+      sides |= WindowUtil::Window::Sides::Right if edges.right?
+      sides |= WindowUtil::Window::Sides::Top if edges.top?
+      sides |= WindowUtil::Window::Sides::Bottom if edges.bottom?
       sides
     end
 

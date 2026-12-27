@@ -17,13 +17,13 @@ module Fenestra
         @held.clear
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::FocusGained) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::FocusGained) : Nil
         @focus = window
         @held.clear
         window.push(FocusEvent.new(true))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::FocusLost) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::FocusLost) : Nil
         @focus = nil
         held = @held
         @held = [] of UInt32
@@ -34,17 +34,17 @@ module Fenestra
         window.push(FocusEvent.new(false))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::ModifiersChanged) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::ModifiersChanged) : Nil
         @mods = mods(event.modifiers)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::KeyPressed) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::KeyPressed) : Nil
         @held << event.code unless @held.includes?(event.code)
         action = event.repeated ? KeyAction::Repeat : KeyAction::Press
         send(window, event, action, printable(event.text))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::KeyReleased) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::KeyReleased) : Nil
         @held.delete(event.code)
         send(window, event, KeyAction::Release, nil)
       end
@@ -65,7 +65,7 @@ module Fenestra
         text unless text.each_char.any? { |char| char.ord < 0x20 || char.ord == 0x7f }
       end
 
-      private def mods(from : Wayland::Window::Modifiers) : Mods
+      private def mods(from : WindowUtil::Window::Modifiers) : Mods
         mods = Mods::None
         mods |= Mods::Shift if from.shift?
         mods |= Mods::Control if from.ctrl?

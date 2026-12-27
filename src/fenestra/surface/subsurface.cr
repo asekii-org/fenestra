@@ -34,7 +34,7 @@ module Fenestra
       raise ArgumentError.new("Subsurface size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height, @parent)
       raise Error.new("The compositor has no subsurfaces") unless @connection.app.subcompositor
-      open(Wayland::Window::Role::Subsurface.new(@parent.native, @x, @y, sync: @sync))
+      open(WindowUtil::Window::Role::Subsurface.new(@parent.native, @x, @y, sync: @sync))
     end
 
     # Moves the subsurface to *x*, *y* in logical pixels relative to its

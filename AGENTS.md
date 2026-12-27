@@ -15,10 +15,10 @@ Needs system libs `wayland-client`, `wayland-egl`,
 `xkbcommon`, `egl`. `require "fenestra"`; everything is under
 `Fenestra`.
 
-## Built on `Wayland::Window`
+## Built on `WindowUtil::Window`
 
-`Connection` owns one `Wayland::Window::App`, and each `Surface` one
-`Wayland::Window` (`native`). wayland handles roles, configures, seats,
+`Connection` owns one `WindowUtil::Window::App`, and each `Surface` one
+`WindowUtil::Window` (`native`). windowutil handles roles, configures, seats,
 cursors, clipboard and drags; the files in `connection/` translate its
 events into fenestra's. Handlers only queue events and never run user code.
 `App#step` cannot nest, so `watch` blocks run after it returns.

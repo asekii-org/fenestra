@@ -69,10 +69,10 @@ module Fenestra
       def initialize(@anchor_rect, @anchor, @gravity, @adjust, @offset)
       end
 
-      def native : Wayland::Window::Placement
-        Wayland::Window::Placement.new(@anchor_rect, anchor: Wayland::Window::Side.new(@anchor.value),
-          gravity: Wayland::Window::Side.new(@gravity.value), offset: @offset,
-          adjust: Wayland::Window::Adjustment.new(@adjust.value))
+      def native : WindowUtil::Window::Placement
+        WindowUtil::Window::Placement.new(@anchor_rect, anchor: WindowUtil::Window::Side.new(@anchor.value),
+          gravity: WindowUtil::Window::Side.new(@gravity.value), offset: @offset,
+          adjust: WindowUtil::Window::Adjustment.new(@adjust.value))
       end
     end
 
@@ -142,7 +142,7 @@ module Fenestra
       raise ArgumentError.new("Popup size must be positive, got #{width}x#{height}") if width <= 0 || height <= 0
       super(width, height, @parent)
       @placement = Placement.new(anchor_rect, anchor, gravity, adjust, offset)
-      open(Wayland::Window::Role::Popup.new(@parent.native, @placement.native, grab: grab))
+      open(WindowUtil::Window::Role::Popup.new(@parent.native, @placement.native, grab: grab))
     end
 
     # Moves the popup to a new place on its parent, keeping what is not

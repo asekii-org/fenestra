@@ -29,7 +29,7 @@ module Fenestra
     getter surfaces = [] of LockSurface
 
     @finished = false
-    @lock : Wayland::Window::Lock
+    @lock : WindowUtil::Window::Lock
 
     # Locks the session, waiting until the compositor confirms it. Raises
     # `Error` when the compositor does not support session locks or
@@ -98,7 +98,7 @@ module Fenestra
   class LockSurface < Surface
     getter output : Output
 
-    protected def initialize(@lock : SessionLock, native_lock : Wayland::Window::Lock, @output : Output)
+    protected def initialize(@lock : SessionLock, native_lock : WindowUtil::Window::Lock, @output : Output)
       super(0, 0)
       map(native_lock.cover(@output.native, style))
     end

@@ -5,9 +5,9 @@ module Fenestra
   # the ones a surface is on. An output's details update as the compositor
   # reports changes; `#connected?` turns false when it is unplugged.
   class Output
-    protected getter native : Wayland::Window::Output
+    protected getter native : WindowUtil::Window::Output
 
-    protected def initialize(@native : Wayland::Window::Output)
+    protected def initialize(@native : WindowUtil::Window::Output)
     end
 
     # The connector name, such as `"DP-1"`; empty when the compositor

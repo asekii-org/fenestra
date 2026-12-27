@@ -2,8 +2,8 @@ module Fenestra
   class Connection
     # Drags in and out of the windows.
     private class Drags
-      private alias Actions = Wayland::Window::DragActions
-      private alias Offer = Wayland::Window::DragOffer
+      private alias Actions = WindowUtil::Window::DragActions
+      private alias Offer = WindowUtil::Window::DragOffer
 
       # The drag over a window, or the drop it holds, and where it is.
       private class Target
@@ -30,7 +30,7 @@ module Fenestra
       # Drags *paths*, *text* or both out of *window*.
       def start_drag(window : Surface, text : String?, paths : Array(String)) : Bool
         return false if text.nil? && paths.empty?
-        payload = Wayland::Window::Payload.new
+        payload = WindowUtil::Window::Payload.new
         unless paths.empty?
           payload.add("text/uri-list", paths.join { |path| Connection.file_uri(path) + "\r\n" })
         end
@@ -42,7 +42,7 @@ module Fenestra
       # Drags data out of *window* that it provides on request.
       def offer_drag(window : Surface, mimes : Array(String), actions : DragAction) : Bool
         return false if mimes.empty?
-        payload = Wayland::Window::Payload.new
+        payload = WindowUtil::Window::Payload.new
         mimes.each do |mime|
           payload.defer(mime) do |request|
             window.push(DragSourceEvent.new(DragStatus::Request, mime, request: DragRequest.new(request)))
@@ -85,7 +85,7 @@ module Fenestra
         take(target)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragEntered) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragEntered) : Nil
         offer = event.drag
         # Fenestra decides itself when a drop is done.
         offer.hold
@@ -96,20 +96,20 @@ module Fenestra
         push(target, DragPhase::Enter)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragMoved) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragMoved) : Nil
         target = @hover || return
         target.x = event.x
         target.y = event.y
         push(target, DragPhase::Move)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragLeft) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragLeft) : Nil
         target = @hover || return
         @hover = nil
         push(target, DragPhase::Leave)
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::Dropped) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::Dropped) : Nil
         @hover = nil
         target = Target.new(window, event.drag, event.x, event.y)
         return take(target) unless window.hold_drops?
@@ -118,23 +118,23 @@ module Fenestra
         window.push(DropEvent.new(target.x, target.y, [] of String, nil, target.offer.mime_types.dup, true))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragTargetChanged) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragTargetChanged) : Nil
         report(window, DragSourceEvent.new(DragStatus::Target, event.mime_type))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragActionChanged) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragActionChanged) : Nil
         report(window, DragSourceEvent.new(DragStatus::Action, action: public(event.action)))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragReleased) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragReleased) : Nil
         report(window, DragSourceEvent.new(DragStatus::Dropped))
       end
 
-      def event(window : Surface, event : Wayland::Window::Event::DragFinished) : Nil
+      def event(window : Surface, event : WindowUtil::Window::Event::DragFinished) : Nil
         report(window, DragSourceEvent.new(event.action.none? ? DragStatus::Cancelled : DragStatus::Finished))
       end
 
-      private def begin_drag(window : Surface, payload : Wayland::Window::Payload, actions : Actions, reports : Bool) : Bool
+      private def begin_drag(window : Surface, payload : WindowUtil::Window::Payload, actions : Actions, reports : Bool) : Bool
         return false unless window.native.begin_drag(payload, actions)
         @reports = reports
         true

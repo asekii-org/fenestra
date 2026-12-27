@@ -9,7 +9,7 @@ module Fenestra
 
       # Yields what *event* scrolls: the distances, unit, source, phase, time
       # and whether the direction is inverted.
-      def event(event : Wayland::Window::Event::Scrolled, time : Time::Span, &) : Nil
+      def event(event : WindowUtil::Window::Event::Scrolled, time : Time::Span, &) : Nil
         source = source(event.source)
         if event.steps_x != 0 || event.steps_y != 0
           source = ScrollSource::Wheel if source.unknown?
@@ -41,7 +41,7 @@ module Fenestra
         yield 0.0, 0.0, ScrollUnit::Pixels, ScrollSource::Finger, ScrollPhase::Cancelled, time, false
       end
 
-      private def source(source : Wayland::Window::ScrollSource) : ScrollSource
+      private def source(source : WindowUtil::Window::ScrollSource) : ScrollSource
         case source
         in .wheel?      then ScrollSource::Wheel
         in .finger?     then ScrollSource::Finger
