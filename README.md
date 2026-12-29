@@ -49,13 +49,13 @@ window.close
 Every kind of surface is a `Surface`, sharing events, drawing, input and
 capture; the sections below apply to each.
 
-| Type | What |
-|---|---|
-| `Window` | a desktop window, or a dialog with `parent:` (and `modal:`) |
-| `Popup` | a menu or tooltip placed against a window, popup or layer surface |
-| `LayerSurface` | a panel, dock, wallpaper or overlay stuck to screen edges |
-| `Subsurface` | a surface inside another one, moved with it |
-| `LockSurface` | a screen's surface while a `SessionLock` holds |
+| Type           | What                                                              |
+|----------------|-------------------------------------------------------------------|
+| `Window`       | a desktop window, or a dialog with `parent:` (and `modal:`)       |
+| `Popup`        | a menu or tooltip placed against a window, popup or layer surface |
+| `LayerSurface` | a panel, dock, wallpaper or overlay stuck to screen edges         |
+| `Subsurface`   | a surface inside another one, moved with it                       |
+| `LockSurface`  | a screen's surface while a `SessionLock` holds                    |
 
 `Fenestra.outputs` lists the screens as `Output`s (`name`,
 `description`, `make`, `model`, `x`, `y`, `width`, `height`, `pixel_width`,
@@ -93,24 +93,24 @@ Taking events also updates state lookups: `#key_down?`, `#key_pressed?` and
 `window.on(KeyEvent) { |e| ... }` (or any event type, or `Event`) run while
 events are taken.
 
-| Event | When |
-|---|---|
-| `KeyEvent` | key press, repeat or release: logical `key`, `physical` key, `mods`, Linux `code`, XKB `keysym`, `text` |
-| `TextEvent` | text typed, by keys or committed by the input method |
-| `PreeditEvent` | input method composition in progress |
-| `MousePressEvent`, `MouseReleaseEvent` | mouse button, with click `count` |
-| `MouseMotionEvent` | pointer moved |
-| `ScrollEvent` | scrolling |
-| `MouseEnterEvent`, `MouseLeaveEvent` | pointer entered or left the window |
-| `RelativeMotionEvent` | raw mouse movement while the pointer is locked or `relative_motion` is on |
-| `FocusEvent` | keyboard focus gained or lost |
-| `ResizeEvent` | size or scale changed |
-| `StateEvent` | maximized, fullscreen, activated, tiled edges, suspended or decorated changed |
-| `PointerLockEvent` | pointer lock taken or lost |
-| `DragEvent`, `DropEvent` | data dragged over or dropped on the window |
-| `DragSourceEvent` | progress of a drag started with `offer_drag` |
-| `FrameEvent` | good time to draw the next frame |
-| `CloseEvent` | the user asked to close the window, or the compositor dismissed a popup or layer surface |
+| Event                                  | When                                                                                                    |
+|----------------------------------------|---------------------------------------------------------------------------------------------------------|
+| `KeyEvent`                             | key press, repeat or release: logical `key`, `physical` key, `mods`, Linux `code`, XKB `keysym`, `text` |
+| `TextEvent`                            | text typed, by keys or committed by the input method                                                    |
+| `PreeditEvent`                         | input method composition in progress                                                                    |
+| `MousePressEvent`, `MouseReleaseEvent` | mouse button, with click `count`                                                                        |
+| `MouseMotionEvent`                     | pointer moved                                                                                           |
+| `ScrollEvent`                          | scrolling                                                                                               |
+| `MouseEnterEvent`, `MouseLeaveEvent`   | pointer entered or left the window                                                                      |
+| `RelativeMotionEvent`                  | raw mouse movement while the pointer is locked or `relative_motion` is on                               |
+| `FocusEvent`                           | keyboard focus gained or lost                                                                           |
+| `ResizeEvent`                          | size or scale changed                                                                                   |
+| `StateEvent`                           | maximized, fullscreen, activated, tiled edges, suspended or decorated changed                           |
+| `PointerLockEvent`                     | pointer lock taken or lost                                                                              |
+| `DragEvent`, `DropEvent`               | data dragged over or dropped on the window                                                              |
+| `DragSourceEvent`                      | progress of a drag started with `offer_drag`                                                            |
+| `FrameEvent`                           | good time to draw the next frame                                                                        |
+| `CloseEvent`                           | the user asked to close the window, or the compositor dismissed a popup or layer surface                |
 
 ### Mouse events
 
@@ -348,11 +348,11 @@ into `captures` (default `.`). Change the keys with `screenshot_key=` and
 
 Environment variables, for tests:
 
-| Variable | Effect |
-|---|---|
-| `FENESTRA_SCREENSHOT=path` | save a screenshot at close |
-| `FENESTRA_RECORD=path` | record from the first frame until close |
-| `FENESTRA_CLOSE=seconds` | request closing that long after the first frame |
+| Variable                   | Effect                                          |
+|----------------------------|-------------------------------------------------|
+| `FENESTRA_SCREENSHOT=path` | save a screenshot at close                      |
+| `FENESTRA_RECORD=path`     | record from the first frame until close         |
+| `FENESTRA_CLOSE=seconds`   | request closing that long after the first frame |
 
 ## License
 
