@@ -82,8 +82,11 @@ All share the `Surface` base (events, drawing, input, capture, `close`):
   `fd` then. Specs: `spec/platform/portal_spec.cr` (a fake bus in a fiber).
 - `LibSys` (`lib/sys.cr`) holds `dup` and `memfd_create`: a C function
   bound twice with different types fails to compile, so bind them only
-  there. `poll` and `ppoll` are bound by wayland and poltergeist; use
-  `LibC.poll` with `LibC::WaylandPollFd`.
+  there. `poll` and `ppoll` are bound by windowutil and poltergeist; use
+  `Wayland::LibPoll.poll` with `Wayland::LibPoll::PollFd`.
+- `Fenestra::Wayland` is `WindowUtil::Wayland`, the protocol layer included in
+  windowutil. A protocol interface missing there goes into windowutil's
+  `wayland.yml`. Do not add the `wayland` shard: its types are different ones.
 - Closing a surface closes its popups and subsurfaces first.
 - `StateEvent` has `maximized?`, `fullscreen?`, `activated?`, `tiled :
   Edges`, `suspended?`, `decorated?`.

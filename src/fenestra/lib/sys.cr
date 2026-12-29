@@ -1,5 +1,3 @@
-require "wayland"
-
 module Fenestra
   # :nodoc:
   lib LibSys

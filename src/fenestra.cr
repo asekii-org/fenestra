@@ -1,4 +1,3 @@
-require "wayland"
 require "windowutil"
 require "./fenestra/lib/wayland"
 require "./fenestra/lib/xkb"
@@ -28,7 +27,7 @@ module Fenestra
 
   # Raised when the compositor or the graphics driver cannot do what was
   # asked.
-  alias Error = ::Wayland::Error
+  alias Error = Wayland::Error
 
   # :nodoc:
   def self.now_ms : Float64

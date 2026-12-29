@@ -2,6 +2,9 @@ require "./sys"
 
 module Fenestra
   # :nodoc:
+  alias Wayland = WindowUtil::Wayland
+
+  # :nodoc:
   @[Link("wayland-egl")]
   lib LibWaylandEGL
     fun wl_egl_window_create(surface : Void*, width : Int32, height : Int32) : Void*
